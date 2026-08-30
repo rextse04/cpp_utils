@@ -1,7 +1,7 @@
 #pragma once
 #include <type_traits>
-#include <limits>
 #include <utility>
+#include <functional>
 #include "bitmask.hpp"
 #include "meta.hpp"
 
@@ -36,7 +36,8 @@ namespace utils {
     /// @}
 
     /// @defgroup utilsapply_qualifiers utils::apply_qualifiers
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies specified const and volatile qualifiers to a type, while retaining reference category/pointer.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies specified const and volatile qualifiers to a type,
+    /// while retaining reference category/pointer.
     /// @{
 
     template <typename T, type_qualifiers Q>
@@ -109,33 +110,101 @@ namespace utils {
     concept explicitly_convertible_to = is_explicitly_convertible<From, To>::value;
     /// @}
 
+
+    /// @defgroup utilssequence_map utils::sequence_map, utils::sequence_map_t
+    /// @brief Apply a transformation functor to each integer in an `std::integer_sequence`.
+    /// @tparam Seq: The `std::integer_sequence` to be transformed.
+    /// @tparam F: A functor that accepts an element of `Seq` and transforms it into a value convertible to the original type.
+    /// @{
+
+    /// @brief If `Seq` is not an `std::integer_sequence` or `F` does not satisfy the stated requirement,
+    /// instantiation gives an empty type.
+    template <typename Seq, auto F>
+    struct sequence_map {};
+    /// @brief Main specialization.
+    template <typename T, T... Ints, auto F>
+    requires requires(T i) { { F(i) } -> std::convertible_to<T>; }
+    struct sequence_map<std::integer_sequence<T, Ints...>, F> {
+        using type = std::integer_sequence<T, F(Ints)...>;
+    };
+    template <typename Seq, auto F>
+    using sequence_map_t = sequence_map<Seq, F>::type;
+    /// @}
     namespace detail {
-        template <typename T, auto F, typename Seq>
-        struct sequence_apply;
-        template <typename T, auto F, T... Ns>
-        struct sequence_apply<T, F, std::integer_sequence<T, Ns...>> {
-            using type = std::integer_sequence<T, F(Ns)...>;
-        };
+        template <typename T, typename U = std::make_unsigned_t<T>>
+        constexpr U sequence_size(T begin, T end, T step) noexcept {
+            if (end == begin || step == 0) return 0;
+            if (end > begin ^ step > 0) return 0;
+            U d = static_cast<U>(end) - static_cast<U>(begin);
+            if (step < 0) {
+                d = -d;
+                step = -step;
+            }
+            return (d - 1) / static_cast<U>(step) + 1;
+        }
     }
-    /// @defgroup utilsmake_integer_range utils::make_integer_range
-    /// @brief Creates an integer sequence with custom Begin and Step values.
+    /// @defgroup utilsmake_integer_range utils::make_integer_range, utils::make_index_range
+    /// @brief `std::integer_sequence` generators with more settings.
+    /// @{
+
+    /// @brief Creates an `std::integer_sequence` with custom `Begin` and `Step` values.
+    ///
+    /// Generates a sequence [ `Begin` , `Begin+Step` , `Begin+2*Step` , ...) with `Size` elements.
+    /// The sequence is empty if and only if `Size <= 0`.
     /// @tparam T The underlying integer type for the sequence.
     /// @tparam End The exclusive end value of the range.
     /// @tparam Begin The starting value of the range (default: 0).
     /// @tparam Step The step size between elements (default: 1).
-    /// @remark Generates a sequence [ `Begin` , `Begin+Step` , `Begin+2*Step` , ...) up to `End`.
+    /// @tparam Size Size of the resulting sequence.
+    /// Defaults to @f$\max\left\{\lceil\frac{\text{End}-\text{Begin}}{\text{Step}}\rceil,0\right\}@f$
+    /// (or `0` if this does not exist),
+    /// where `Begin` and `End` are taken to be signed integers of infinite range,
+    /// before the result is converted to the nearest `T`.
+    /// If explicitly supplied, `End` is ignored.
+    template <typename T, T End, T Begin = 0, T Step = 1, T Size = detail::sequence_size<T>(Begin, End, Step)>
+    using make_integer_range = sequence_map<
+        std::make_integer_sequence<T, Size >= 0 ? Size : 0>,
+        [](T i) { return Begin + i * Step; }>::type;
+    /// @brief Same as `utils::make_integer_range`, with `T` set to `std::size_t`.
+    template <std::size_t End, std::size_t Begin = 0, std::size_t Step = 1,
+        std::size_t Size = detail::sequence_size<std::size_t>(Begin, End, Step)>
+    using make_index_range = make_integer_range<std::size_t, End, Begin, Step, Size>;
+    /// @}
+
+    namespace detail {
+        template <typename T, T, auto, typename, T...>
+        struct accumulate_sequence_impl;
+        template <typename T, T S, auto F, T... As, T B, T... Bs>
+        struct accumulate_sequence_impl<T, S, F, std::integer_sequence<T, As...>, B, Bs...> :
+            accumulate_sequence_impl<T, F(S, B), F, std::integer_sequence<T, As..., F(S, B)>, Bs...> {};
+        template <typename T, T S, auto F, T... As>
+        struct accumulate_sequence_impl<T, S, F, std::integer_sequence<T, As...>> {
+            using type = std::integer_sequence<T, As...>;
+        };
+    }
+    /// @group{accumulate_sequence}
+    /// @brief A [<i>TypeTrait</i>](Trait.html) which performs accumulation on an `std::integer_sequence`.
+    ///
+    /// Formally, suppose `Seq` represents the sequence @f$(a_1,...,a_N)@f$.
+    /// If the sequence is empty,
+    /// `utils::accumulate_sequence<Seq, F>::type` gives an empty `std::integer_sequence` of the same underlying type;
+    /// otherwise, it represents the sequence @f$(b_I\mid b_1=a_1,b_{J+1}=F(b_J,a_{J+1}))_{I\in[N]}@f$.
+    /// @tparam Seq: An `std::integer_sequence`.
+    /// @tparam F: The accumulator. Defaults to `std::plus{}`.
     /// @{
 
-    template <typename T, T End, T Begin = 0, T Step = 1>
-    requires (End >= Begin)
-    using make_integer_range = detail::sequence_apply<T, [](T n) { return Begin + n * Step; },
-        std::make_integer_sequence<T, (End - Begin) / Step>>::type;
-
-    /// @brief Creates a size_t index sequence with custom Begin and Step values.
-    /// @remark Convenience alias for `make_integer_range` with `std::size_t` type.
-    template <std::size_t End, std::size_t Begin = 0, std::size_t Step = 1>
-    requires (End >= Begin)
-    using make_index_range = make_integer_range<std::size_t, End, Begin, Step>;
+    /// @brief If `Seq` is not an `std::integer_sequence`, instantiation gives an empty type.
+    template <typename Seq, auto F = std::plus{}>
+    struct accumulate_sequence {};
+    /// @brief Specialization for empty sequences.
+    template <typename T, auto F>
+    struct accumulate_sequence<std::integer_sequence<T>, F> { using type = std::integer_sequence<T>; };
+    /// @brief Main specialization.
+    template <typename T, T Int, T... Ints, auto F>
+    struct accumulate_sequence<std::integer_sequence<T, Int, Ints...>, F> :
+        detail::accumulate_sequence_impl<T, Int, F, std::integer_sequence<T, Int>, Ints...> {};
+    template <typename Seq>
+    using accumulate_sequence_t = accumulate_sequence<Seq>::type;
     /// @}
 
     /// @brief A [<i>ValueTrait</i>](Trait.html) that is always `true_type`, regardless of template arguments.
@@ -148,17 +217,29 @@ namespace utils {
     template <typename...>
     struct always_false : std::false_type {};
 
+    namespace detail {
+        template <typename, typename>
+        struct is_tagged_impl : std::false_type {};
+        template <typename Tag, typename T>
+        requires requires { typename std::remove_cvref_t<T>::tag; }
+        struct is_tagged_impl<Tag, T> : meta::contained_in<meta::smart_pack_t<typename std::remove_cvref_t<T>::tag>, Tag> {};
+    }
     /// @defgroup utilsis_tagged utils::is_tagged
-    /// @brief A [<i>ValueTrait</i>](Trait.html) that checks if `T` has a `tag` member alias matching or containing `Tag`.
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that checks if `T`, after stripping cv-qualification and references,
+    /// has a `tag` member alias matching or containing `Tag`.
+    ///
+    /// The template may be specialized to attach a tag to an existing type.
+    /// This is useful if the target type is not a class type and thus cannot have member alias.
+    /// However, the program is ill-formed, no diagnostics required, if the user attaches a library-defined tag to any type,
+    /// unless this is explicitly allowed.
     /// @{
 
-    template <typename T, typename Tag>
-    concept tagged = (std::is_same_v<typename std::remove_cvref_t<T>::tag, Tag> ||
-        meta::contained_in_v<typename std::remove_cvref_t<T>::tag, Tag>);
     template <typename Tag, typename T>
-    struct is_tagged : std::bool_constant<tagged<T, Tag>> {};
+    struct is_tagged : detail::is_tagged_impl<Tag, T> {};
     template <typename Tag, typename T>
     constexpr bool is_tagged_v = is_tagged<Tag, T>::value;
+    template <typename T, typename Tag>
+    concept tagged = is_tagged<Tag, T>::value;
     /// @}
 
     namespace detail {
@@ -209,21 +290,105 @@ namespace utils {
         constexpr sink(auto&&...) noexcept {} ///< Accepts any arguments and discards them
     };
 
+    /// @brief A wrapper around references to temporaries.
+    ///
+    /// Unlike `std::reference_wrapper`, `tref` is not copy/move constructible or assignable.
+    /// This design choice is deliberate: the intended use case of the class is to bind to temporaries,
+    /// allowing copy/move construction or assignment would therefore make it possible to construct a
+    /// `tref` whose lifetime extends beyond the object it refers to.
+    ///
+    /// The program is ill-formed if `T` is a not a reference type.
+    ///
+    /// @ctad{trefctad}
+    /// @remark Despite the intended use case, it is still safe to bind a `tref` to any objects.
+    /// @tparam Ref: Type of object the underlying reference refers to.
+    /// @see unwrap_reference
+    template <typename Ref>
+    requires (std::is_reference_v<Ref>)
+    class tref : public stale_class {
+    public:
+        using type = std::remove_reference_t<Ref>;
+        using reference_type = Ref;
+    private:
+        Ref base_;
+    public:
+        /// @brief Binds underlying reference to `ref`.
+        constexpr tref(Ref ref) noexcept : base_(static_cast<Ref>(ref)) {}
+        /// @brief Implicitly convertible to the underlying reference.
+        constexpr operator Ref() noexcept { return static_cast<Ref>(base_); }
+        /// @brief Retrieves the underlying reference.
+        ///
+        /// Equivalent to `operator Ref`.
+        constexpr Ref get() noexcept { return static_cast<Ref>(base_); }
+        /// @brief Function call operator delegates to the referred object.
+        ///
+        /// This forwards `args` to the referred object, which is invoked as `Ref`.
+        template <typename... Args>
+        constexpr decltype(auto) operator()(Args&&... args) const
+        noexcept(std::is_invocable_v<Ref, Args&&...>)
+        requires (std::is_nothrow_invocable_v<Ref, Args&&...>) {
+            return static_cast<Ref>(base_)(std::forward<Args>(args)...);
+        }
+    };
+    /// @defgroup trefctad utils::tref deduction guides
+    /// @{
+
+    template <typename T>
+    tref(T&&) -> tref<T&&>;
+    /// @}
+    /// @group{unwrap_reference}
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that unwraps a reference wrapper type.
+    ///
+    /// Here, "unwrap" is used as a semantic term and does not have a formal definition.
+    /// Let `Tmpl` be an imaginary class template which is parameterized on the object or reference type it stores,
+    /// and `make_tmpl` be a helper function template for making `Tmpl` with automatic type deduction.
+    /// For an object type `T`, `unwrap_reference<T>::type` gives the most suitable type parameter for `Tmpl`,
+    /// i.e. the type that `make_tmpl(..., t, ...)` should store in regard to `t`,
+    /// which is a (potentially cv-qualified) object of `T`, or a reference (of any category) thereto.
+    ///
+    /// The class template can be specialized for user-defined reference wrapper types.
+    /// @{
+
+    /// @brief The primary template simply returns `T`.
+    template <typename T>
+    struct unwrap_reference { using type = T; };
+    /// @brief If `T` is an `std::reference_wrapper`, `T::type&` is returned.
+    template <typename T>
+    struct unwrap_reference<std::reference_wrapper<T>> { using type = T&; };
+    /// @brief If `T` is an `utils::tref`, the underlying reference type is decayed.
+    template <typename Ref>
+    struct unwrap_reference<tref<Ref>> : std::decay<Ref> {};
+    template <typename T>
+    using unwrap_reference_t = unwrap_reference<T>::type;
+    /// @}
+    /// @group{unwrap_ref_decay}
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies `utils::wrap_reference` on a type after decaying it.
+    /// @remark Unlike `utils::wrap_reference`, if the program adds any specializations to the class template,
+    /// the program is ill-formed, no diagnostics required.
+    /// @{
+
+    template <typename T>
+    struct unwrap_ref_decay : unwrap_reference<std::decay_t<T>> {};
+    template <typename T>
+    using unwrap_ref_decay_t = unwrap_ref_decay<T>::type;
+    /// @}
+
     /// @brief Casts a forwarding reference to a const reference of the same category.
     /// @param ref A forwarding reference to const-qualify.
-    /// @returns A const reference preserving the reference category (lvalue/rvalue) of `ref`.
+    /// @returns A const reference preserving the reference category of `ref`.
+    /// @note Unlike its counterpart in the standard library (`std::as_const`), this allows a rvalue reference as input.
     template <typename T>
-    constexpr const T&& as_const(T&& ref) noexcept { return ref; }
+    constexpr const T&& as_const(T&& ref) noexcept { return static_cast<const T&&>(ref); }
     /// @brief Casts a forwarding reference to a volatile reference of the same category.
     /// @param ref A forwarding reference to volatile-qualify.
-    /// @returns A volatile reference preserving the reference category (lvalue/rvalue) of `ref`.
+    /// @returns A volatile reference preserving the reference category `ref`.
     template <typename T>
-    constexpr volatile T&& as_volatile(T&& ref) noexcept { return ref; }
+    constexpr volatile T&& as_volatile(T&& ref) noexcept { return static_cast<volatile T&&>(ref); }
     /// @brief Casts a forwarding reference to a const volatile reference of the same category.
     /// @param ref A forwarding reference to const volatile-qualify.
-    /// @returns A const volatile reference preserving the reference category (lvalue/rvalue) of `ref`.
+    /// @returns A const volatile reference preserving the reference category of `ref`.
     template <typename T>
-    constexpr const volatile T&& as_cv(T&& ref) noexcept { return ref; }
+    constexpr const volatile T&& as_cv(T&& ref) noexcept { return static_cast<const volatile T&&>(ref); }
 
     /// @brief Const-qualifies a pointer.
     /// @param ptr A pointer to const-qualify.
@@ -252,4 +417,28 @@ namespace utils {
         if (std::is_rvalue_reference_v<T>) return static_cast<apply_qualifiers_t<U&&, q>>(u);
         else return static_cast<apply_qualifiers_t<U&, q>>(u);
     }
+    /// @group{moving_forward}
+    /// @brief Forwards `t` if it is an l-value reference, or constructs a new instance of `T` from `t` otherwise.
+    ///
+    /// This is useful when it is unknown whether `t` is a temporary, but lifetime safety is required.
+    /// Automatic type deduction is enabled for this function because binding `t` to a temporary
+    /// does not result in returning a dangling reference.
+    /// @see utils::fp::moving_identity
+    template <typename T>
+    constexpr T moving_forward(T&& t)
+    noexcept(std::is_nothrow_constructible_v<T, T&&>)
+    requires (std::is_constructible_v<T, T&&>) {
+        return std::forward<T>(t);
+    }
+    /// @brief Forwards `t` if it is an l-value reference, adds const to it if it is an r-value reference.
+    ///
+    /// This is useful when an object is potentially shared by multiple entities,
+    /// and it is unclear which of them should take ownership.
+    /// @{
+
+    template <typename T>
+    constexpr T&& forward_shared(std::remove_reference_t<T>& t) noexcept { return static_cast<T&&>(t); }
+    template <typename T>
+    constexpr const T&& forward_shared(std::remove_reference_t<T>&& t) noexcept { return static_cast<const T&&>(t); }
+    /// @}
 }

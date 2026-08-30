@@ -23,7 +23,7 @@ In addition, every `IT<Int>` (denoted `I` below) satisfies the following propert
 2. `I::underlying_type` is `Int`.
 3. For every integer-like type `U`, let `u` be a (possibly cv-qualified) object of type `U`
 and `w` be a (possibly cv-qualified) object of type `Int<U>`.
-Denote by `R(obj)` a reference (of any value category) to an object `obj`.
+Denote by `R(obj)` a reference (of any category) to an object `obj`.
 Then, `I::to_underlying(R(u))` returns `R(u)` and `I::to_underlying(R(w))` returns `R(v)`,
 where `v` is the underlying object of `w`.
 `I::to_underlying` is not overloaded for any other types.

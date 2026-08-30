@@ -192,7 +192,7 @@ namespace utils {
         typename Key, typename T,
         std::copyable Compare = std::less<Key>,
         std::copyable Sum = std::plus<T>,
-        std::copyable Identity = default_construct<T>,
+        std::copyable Identity = value_initialize<T>,
         typename KeyContainer = std::vector<Key>, typename MappedContainer = std::vector<T>>
     requires (
         std::strict_weak_order<Compare, const Key&, const Key&> &&
@@ -1130,7 +1130,7 @@ namespace utils {
     };
     template <typename KeyContainer, typename MappedContainer,
         typename Key = KeyContainer::value_type, typename T = MappedContainer::value_type,
-        typename Compare = std::less<Key>, typename Sum = std::plus<T>, typename Identity = default_construct<T>,
+        typename Compare = std::less<Key>, typename Sum = std::plus<T>, typename Identity = value_initialize<T>,
         typename Allocator = detail::void_allocator_t>
     segment_tree(segment_tree_nodes_t, KeyContainer, MappedContainer,
         Compare = Compare(), Sum = Sum(), Identity = Identity(), Allocator = Allocator())
@@ -1138,21 +1138,21 @@ namespace utils {
     template <typename KeyContainer, typename MappedContainer, simple_allocator Allocator,
         typename Key = KeyContainer::value_type, typename T = MappedContainer::value_type>
     segment_tree(segment_tree_nodes_t, KeyContainer, MappedContainer, Allocator)
-    -> segment_tree<Key, T, std::less<Key>, std::plus<T>, default_construct<T>, KeyContainer, MappedContainer>;
+    -> segment_tree<Key, T, std::less<Key>, std::plus<T>, value_initialize<T>, KeyContainer, MappedContainer>;
 
     template <typename KeyContainer, typename MappedContainer,
         typename Key = KeyContainer::value_type, typename T = MappedContainer::value_type,
-        typename Compare = std::less<Key>, typename Sum = std::plus<T>, typename Identity = default_construct<T>,
+        typename Compare = std::less<Key>, typename Sum = std::plus<T>, typename Identity = value_initialize<T>,
         typename Allocator = detail::void_allocator_t>
     segment_tree(KeyContainer, MappedContainer, Compare = Compare(), Sum = Sum(), Identity = Identity(), Allocator = Allocator())
     -> segment_tree<Key, T, Compare, Sum, Identity, KeyContainer, MappedContainer>;
     template <typename KeyContainer, typename MappedContainer, simple_allocator Allocator,
         typename Key = KeyContainer::value_type, typename T = MappedContainer::value_type>
     segment_tree(KeyContainer, MappedContainer, Allocator)
-    -> segment_tree<Key, T, std::less<Key>, std::plus<T>, default_construct<T>, KeyContainer, MappedContainer>;
+    -> segment_tree<Key, T, std::less<Key>, std::plus<T>, value_initialize<T>, KeyContainer, MappedContainer>;
     template <typename KeyContainer, typename MappedContainer,
         typename Key = KeyContainer::value_type, typename T = MappedContainer::value_type,
-        typename Compare = std::less<Key>, typename Sum = std::plus<T>, typename Identity = default_construct<T>,
+        typename Compare = std::less<Key>, typename Sum = std::plus<T>, typename Identity = value_initialize<T>,
         typename Allocator = detail::void_allocator_t>
     segment_tree(std::sorted_equivalent_t, KeyContainer, MappedContainer,
         Compare = Compare(), Sum = Sum(), Identity = Identity(), Allocator = Allocator())
@@ -1160,7 +1160,7 @@ namespace utils {
     template <typename KeyContainer, typename MappedContainer, simple_allocator Allocator,
         typename Key = KeyContainer::value_type, typename T = MappedContainer::value_type>
     segment_tree(std::sorted_equivalent_t, KeyContainer, MappedContainer, Allocator)
-    -> segment_tree<Key, T, std::less<Key>, std::plus<T>, default_construct<T>, KeyContainer, MappedContainer>;
+    -> segment_tree<Key, T, std::less<Key>, std::plus<T>, value_initialize<T>, KeyContainer, MappedContainer>;
 
     namespace detail {
         template <typename It, typename Allocator,
@@ -1173,7 +1173,7 @@ namespace utils {
             using T = TT;
             using Compare = std::less<Key>;
             using Sum = std::plus<T>;
-            using Identity = default_construct<T>;
+            using Identity = value_initialize<T>;
             using Traits = std::allocator_traits<Allocator>;
             using KeyContainer = std::vector<Key, typename Traits::template rebind_alloc<Key>>;
             using MappedContainer = std::vector<T, typename Traits::template rebind_alloc<T>>;

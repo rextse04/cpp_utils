@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <atomic>
 #include <functional>
-#include "self.hpp"
 #include "functional.hpp"
 #include "type.hpp"
 #include "meta.hpp"
+#include "self.hpp"
 #include "integer.hpp"
 #include "swap.hpp"
 #include "memory.hpp"

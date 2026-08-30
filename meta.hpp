@@ -13,11 +13,18 @@ namespace utils::meta {
     namespace detail {
         template <typename>
         struct is_tuple : std::false_type {};
+        template <typename T>
+        struct is_tuple<const T> : is_tuple<T> {};
+        template <typename T>
+        struct is_tuple<volatile T> : is_tuple<T> {};
+        template <typename T>
+        struct is_tuple<const volatile T> : is_tuple<T> {};
         template <typename... Ts>
         struct is_tuple<std::tuple<Ts...>> : std::true_type {};
     }
     /// @defgroup metais_tuple utils::meta::is_tuple
-    /// @brief A [<i>ValueTrait</i>](Trait.html) that checks if `T` is a (real) tuple.
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that checks if `T`, after stripping cv-qualification, is an `std::tuple`.
+    /// @see is_tuple_like
     /// @{
 
     template <typename T>
@@ -26,16 +33,39 @@ namespace utils::meta {
     constexpr bool is_tuple_v = is_tuple<T>::value;
     /// @}
 
-    /// @brief C++ exposition-only concept: `tuple-like`.
+    namespace detail {
+        template <typename, typename, typename = void>
+        struct is_tuple_like_impl : std::false_type {};
+        template <typename T, std::size_t... Idxs>
+        struct is_tuple_like_impl<T, std::index_sequence<Idxs...>,
+            std::void_t<typename std::tuple_element<Idxs, T>::type...>> : std::true_type {};
+        template <typename, typename = void>
+        struct is_tuple_like : std::false_type {};
+        template <typename T>
+        struct is_tuple_like<const T> : is_tuple_like<T> {};
+        template <typename T>
+        struct is_tuple_like<volatile T> : is_tuple_like<T> {};
+        template <typename T>
+        struct is_tuple_like<const volatile T> : is_tuple_like<T> {};
+        template <typename T>
+        struct is_tuple_like<T, std::void_t<std::make_index_sequence<std::tuple_size<T>::value>>> :
+            is_tuple_like_impl<T, std::make_index_sequence<std::tuple_size<T>::value>> {};
+    }
+    /// @defgroup metais_tuple_like utils::is_tuple_like
+    /// @brief Checks if a type, after stripping cv-qualification, is [<i>TupleLike</i>](TupleLike.html).
+    /// @see is_tuple
+    /// @{
+
     template <typename T>
-    concept tuple_like = std::tuple_size<std::remove_cvref_t<T>>::value >= 0;
-    /// @brief C++ exposition-only concept: `pair-like`.
+    struct is_tuple_like : detail::is_tuple_like<T> {};
     template <typename T>
-    concept pair_like = std::tuple_size<std::remove_cvref_t<T>>::value == 2;
+    constexpr bool is_tuple_like_v = is_tuple_like<T>::value;
+    template <typename T>
+    concept tuple_like = is_tuple_like<T>::value;
+    /// @}
 
     /// @defgroup metapack utils::meta::pack
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that wraps a parameter pack into a tuple type.
-    /// @remark This is useful for converting variadic template parameters into a tuple type.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that wraps a parameter pack into a `std::tuple`.
     /// @{
 
     template <typename... Ts>
@@ -45,7 +75,8 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metasmart_pack utils::meta::smart_pack
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that wraps a parameter pack into a tuple type, unless exactly one tuple is given.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that wraps a parameter pack into an `std::tuple`,
+    /// unless exactly one `std::tuple` is given.
     /// @{
 
     template <typename... Ts>
@@ -75,7 +106,8 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metaactual_index utils::meta::actual_index
-    /// @brief A [<i>ValueTrait</i>](Trait.html) that calculates a normalized index (in @f$ [0, N)@f$) from a possibly negative index `Idx`
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that calculates a normalized index (in @f$ [0, N)@f$)
+    /// from a possibly negative index `Idx`
     /// and a tuple-like type `Tuple` of size `N`.
     /// @{
 
@@ -118,8 +150,8 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metacontained_in utils::meta::contained_in
-    /// @brief A [<i>ValueTrait</i>](Trait.html) that checks if there exists an index `Idx` in @f$ [\text{Begin},\text{End})@f$ such that
-    /// `PredTrait<at_t<Tuple, Idx>, T>::value` is true.
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that checks if there exists an index `Idx` in @f$ [\text{Begin},\text{End})@f$
+    /// such that `PredTrait<at_t<Tuple, Idx>, T>::value` is true.
     /// @{
 
     template <tuple_like Tuple, typename T, template<typename, typename> typename PredTrait = std::is_same,
@@ -132,14 +164,42 @@ namespace utils::meta {
     struct contained_in_trait : contained_in<Tuple, T> {};
     /// @}
 
+    namespace detail {
+        template <typename Tuple1, typename Tuple2, std::size_t Idx>
+        struct concat_fetch : std::tuple_element<Idx, Tuple1> {};
+        template <typename Tuple1, typename Tuple2, std::size_t Idx>
+        requires (Idx >= std::tuple_size_v<Tuple1>)
+        struct concat_fetch<Tuple1, Tuple2, Idx> : std::tuple_element<Idx - std::tuple_size_v<Tuple1>, Tuple2> {};
+        template <typename, typename, typename>
+        struct concat_step;
+        template <typename Tuple1, typename Tuple2, std::size_t... Idxs>
+        struct concat_step<Tuple1, Tuple2, std::index_sequence<Idxs...>> {
+            using type = std::tuple<typename concat_fetch<Tuple1, Tuple2, Idxs>::type...>;
+        };
+        template <typename, typename>
+        struct concat_impl;
+        template <typename Tuple, std::size_t... Idxs>
+        struct concat_impl<Tuple, std::index_sequence<Idxs...>> {
+            using type = std::tuple<std::tuple_element_t<Idxs, Tuple>...>;
+        };
+        template <typename...>
+        struct concat;
+        template <>
+        struct concat<> { using type = std::tuple<>; };
+        template <typename Tuple>
+        struct concat<Tuple> : concat_impl<Tuple, std::make_index_sequence<std::tuple_size_v<Tuple>>> {};
+        template <typename Tuple1, typename Tuple2, typename... Tuples>
+        struct concat<Tuple1, Tuple2, Tuples...> : concat<
+            typename concat_step<Tuple1, Tuple2,
+                std::make_index_sequence<std::tuple_size_v<Tuple1> + std::tuple_size_v<Tuple2>>>::type,
+            Tuples...> {};
+    }
     /// @defgroup metaconcat utils::meta::concat
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that concatenates multiple tuple-like types into a single tuple type.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that concatenates multiple tuple-like types into a single `std::tuple` type.
     /// @{
 
     template <tuple_like... Tuples>
-    struct concat {
-        using type = decltype(std::tuple_cat(std::declval<Tuples>()...));
-    };
+    struct concat : detail::concat<Tuples...> {};
     template <tuple_like... Tuples>
     using concat_t = concat<Tuples...>::type;
     /// @}
@@ -153,7 +213,8 @@ namespace utils::meta {
         };
     }
     /// @defgroup metaslice utils::meta::slice
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that extracts a slice from a tuple type from index `Begin` to index `End` (exclusive).
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that extracts a slice from a tuple-like type
+    /// from index `Begin` to index `End` (exclusive).
     ///
     /// Both `Begin` and `End` can be negative indices, which are normalized relative to the tuple size.
     /// If `Begin >= End`, an empty tuple is returned.
@@ -174,7 +235,8 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metainsert utils::meta::insert
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that inserts a tuple-like type `Inserted` into a tuple type `Tuple` at index `Idx`.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that inserts a tuple-like type `Inserted` into
+    /// a tuple-like type `Tuple` at index `Idx`.
     ///
     /// The index `Idx` can be negative, which is normalized relative to the tuple size.
     /// @{
@@ -186,7 +248,8 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metaerase utils::meta::erase
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that erases elements from a tuple type `Tuple` in the range [`Begin`, `End`).
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that erases elements from
+    /// a tuple-like type `Tuple` in the range [`Begin`, `End`).
     ///
     /// Both `Begin` and `End` can be negative indices, which are normalized relative to the tuple size.
     /// @{
@@ -198,7 +261,8 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metareplace utils::meta::replace
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that replaces the element at index `Idx` in a tuple type `Tuple` with type `T`.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that replaces the element at index `Idx`
+    /// in a tuple-like type `Tuple` with type `T`.
     ///
     /// The index `Idx` can be negative, which is normalized relative to the tuple size.
     /// @{
@@ -239,9 +303,10 @@ namespace utils::meta {
         };
     }
     /// @defgroup metamap utils::meta::map
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies a `Trait` template to corresponding elements across one or more tuple types.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies a `Trait` template to
+    /// corresponding elements across one or more tuple-like types.
     ///
-    /// This creates a new tuple type where each element is the result of applying `Trait`
+    /// This creates a new `std::tuple` where each element is the result of applying `Trait`
     /// to the corresponding elements from the input tuples.
     /// @{
     template <template<typename...> typename Trait, tuple_like Tuple, tuple_like... Tuples>
@@ -251,9 +316,10 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metareduce utils::meta::reduce
-    /// @brief A [<i>MetaTrait</i>](Trait.html) that applies a `Trait` template to all elements of a tuple, producing a single result.
+    /// @brief A [<i>MetaTrait</i>](Trait.html) that applies a `Trait` template to all elements of a tuple-like type,
+    /// producing a single [<i>Result</i>](Result.html).
     ///
-    /// The result is either a `TypeResult` or a `ValueResult` depending on the trait.
+    /// The result is either a [<i>TypeResult</i>](Result.html) or a [<i>ValueResult</i>](Result.html) depending on the trait.
     /// @{
     template <template<typename...> typename Trait, tuple_like T>
     struct reduce : reduce<Trait, make_tuple_t<T>> {};
@@ -263,6 +329,62 @@ namespace utils::meta {
     using reduce_t = reduce<Trait, T>::type;
     template <template<typename...> typename Trait, tuple_like T>
     constexpr auto reduce_v = reduce<Trait, T>::value;
+    /// @}
+
+    namespace detail {
+        template <typename... Ts>
+        struct cartesian_product_prod;
+        template <typename, typename>
+        struct cartesian_product_push_back;
+        template <typename... Ts, typename T>
+        struct cartesian_product_push_back<cartesian_product_prod<Ts...>, T> {
+            using type = cartesian_product_prod<Ts..., T>;
+        };
+        template <typename T>
+        struct cartesian_product_wrap { using type = cartesian_product_prod<T>; };
+        template <typename... Ts>
+        struct cartesian_product_wrap<cartesian_product_prod<Ts...>> { using type = cartesian_product_prod<Ts...>; };
+        template <typename T>
+        struct cartesian_product_unwrap { using type = T; };
+        template <typename... Ts>
+        struct cartesian_product_unwrap<cartesian_product_prod<Ts...>> { using type = std::tuple<Ts...>; };
+        template <typename, typename, std::size_t, typename>
+        struct cartesian_product_step;
+        template <typename Tuple1, typename Tuple2, std::size_t FirstSize, std::size_t... Idxs>
+        struct cartesian_product_step<Tuple1, Tuple2, FirstSize, std::index_sequence<Idxs...>> {
+            using type = std::tuple<typename cartesian_product_push_back<
+                typename cartesian_product_wrap<std::tuple_element_t<Idxs % FirstSize, Tuple1>>::type,
+                std::tuple_element_t<Idxs / FirstSize, Tuple2>>::type...>;
+        };
+        template <typename...>
+        struct cartesian_product_impl;
+        template <>
+        struct cartesian_product_impl<> { using type = std::tuple<>; };
+        template <typename... Ts>
+        struct cartesian_product_impl<std::tuple<Ts...>> {
+            using type = std::tuple<typename cartesian_product_unwrap<Ts>::type...>;
+        };
+        template <typename Tuple1, typename Tuple2, typename... Tuples>
+        struct cartesian_product_impl<Tuple1, Tuple2, Tuples...> : cartesian_product_impl<
+            typename cartesian_product_step<Tuple1, Tuple2,
+                std::tuple_size_v<Tuple1>,
+                std::make_index_sequence<std::tuple_size_v<Tuple1> * std::tuple_size_v<Tuple2>>>::type, Tuples...> {};
+    }
+    /// @defgroup metacartesian_product utils::meta::cartesian_product
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that returns the cartesian product of a pack of tuple-like types.
+    ///
+    /// Formally, suppose `Tuples` consists of types `T1`, ..., `TN`, in that order,
+    /// representing respectively @f$(T_1[1], ..., T_1[S_1])@f$, ..., @f$(T_N[1], ..., T_N[S_N])@f$`,
+    /// where @f$S_I@f$ is `std::tuple_size_v<TI>`.
+    /// Then `utils::meta::cartesian_product<Tuples...>::type` gives an `std::tuple` representing the ordered list of types
+    /// @f$((T_1[J_1], ..., T_N[J_N]))_{J_1\in[S_1],...,J_N\in[S_N])@f$,
+    /// where @f$J_1@f$ is always iterated, @f$J_2@f$ is only iterated after @f$J_1@f$ has completed a cycle, and so on.
+    /// @{
+
+    template <tuple_like... Tuples>
+    struct cartesian_product : detail::cartesian_product_impl<Tuples...> {};
+    template <tuple_like... Tuples>
+    using cartesian_product_t = cartesian_product<Tuples...>::type;
     /// @}
 
     /// @defgroup metasum utils::meta::sum
@@ -284,22 +406,22 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metaextract utils::meta::extract
-    /// @brief A [<i>TypeTrait</i>](Trait.html) and [<i>MetaTrait</i>](Trait.html) that extracts the template arguments from a template instantiation.
-    ///
-    /// `extract` is both a [<i>TypeTrait</i>](Trait.html) and a [<i>MetaTrait</i>](Trait.html).
-    /// If `T` is a template instantiation, `extract<T>::type` is a tuple of its template arguments,
-    /// and `extract<T>::trait` is a [<i>Trait</i>](Trait.html) which rebinds `T` to template arguments.
-    /// Otherwise, `extract` is empty.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) and [<i>MetaTrait</i>](Trait.html) that
+    /// extracts the template arguments from a template instance.
     /// @{
+
+    /// @brief `utils::meta::extract<T>` is empty if `T` not in the form `Tmpl<Ts...>`,
+    /// where `Tmpl` is a class template and `Ts...` is a theoretical pack of types.
     template <typename T>
     struct extract {};
+    /// @brief Main instantiation.
     template <template<typename...> typename Tmpl, typename... Args>
     struct extract<Tmpl<Args...>> {
+        /// @brief A tuple of its template arguments.
         using type = std::tuple<Args...>;
+        /// @brief A [<i>Trait</i>](Trait.html) which rebinds `T` to template arguments.
         template <typename... Ts>
-        struct trait {
-            using type = Tmpl<Ts...>;
-        };
+        struct trait { using type = Tmpl<Ts...>; };
     };
     template <typename T>
     using extract_t = extract<T>::type;
@@ -308,20 +430,43 @@ namespace utils::meta {
     /// @defgroup metarebind utils::meta::rebind
     /// @brief A [<i>TypeTrait</i>](Trait.html) that rebinds a template instance `T` to `Args`.
     ///
-    /// If `T` is in the form `Tmpl<...>`, `rebind<T>::type` is `Tmpl<Args...>`. Otherwise, `rebind<T>::type` is `T`.
+    /// If `T` is of the form `Tmpl<Ts...>`, where `Ts...` is a theoretical pack of types,
+    /// and `Tmpl<Args...>` is well-formed, `rebind<T>::type` is `Tmpl<Args...>`.
+    /// Otherwise, `rebind<T>` is empty.
     /// @{
     template <typename T, typename... Args>
-    struct rebind {
-        using type = T;
-    };
-    template <typename T, typename... Args>
-    requires requires { typename extract<T>::template trait<Args...>; }
-    struct rebind<T, Args...> {
-        using type = extract<T>::template trait<Args...>::type;
-    };
+    struct rebind : extract<T>::template trait<Args...>::type {};
     template <typename T, typename... Args>
     using rebind_t = rebind<T, Args...>::type;
     /// @}
+
+    namespace detail {
+        template <typename, template<typename...> typename>
+        struct replace_template {};
+        template <template<typename...> typename Tmpl1, typename... Args, template<typename...> typename Tmpl2>
+        struct replace_template<Tmpl1<Args...>, Tmpl2> { using type = Tmpl2<Args...>; };
+    }
+    /// @defgroup metareplace_template utils::meta::replace_template
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that instantiates `Tmpl` with the parameters of an instance `T` of another template.
+    ///
+    /// If `T` is of the form `TTmpl<Ts...>`, where `Ts...` is a theoretical pack of types, and `Tmpl<Ts...>` is well-formed,
+    /// `utils::meta::replace_template<T, Tmpl>::type` is `Tmpl<Ts...>`.
+    /// Otherwise, it is an empty type.
+    /// @{
+
+    template <typename T, template<typename...> typename Tmpl>
+    struct replace_template : detail::replace_template<T, Tmpl> {};
+    template <typename T, template<typename...> typename Tmpl>
+    using replace_template_t = replace_template<T, Tmpl>::type;
+    /// @}
+
+    /// @brief A [<i>MetaTrait</i>](Trait.html) that creates a trait which accepts any number of types and always returns `Result`.
+    /// @tparam Result: [<i>Result</i>](Result.html)
+    template <typename Result>
+    struct always {
+        template <typename...>
+        struct trait : Result {};
+    };
 
     /// @brief A [<i>MetaTrait</i>](Trait.html) that binds template arguments to the front of a `Trait` template.
     ///
@@ -396,19 +541,6 @@ namespace utils::meta {
                 std::make_integer_sequence<std::ptrdiff_t, (End - Begin) / Step>> {};
     template <std::ptrdiff_t End, std::ptrdiff_t Begin = 0, std::ptrdiff_t Step = 1>
     using range_t = range<End, Begin, Step>::type;
-    /// @}
-
-    /// @defgroup metaapply utils::meta::apply
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies a template to a list of types or unpacks a tuple into a template.
-    ///
-    /// If `Ts` contains a single `std::tuple`, it is unpacked automatically.
-    /// @{
-    template <template<typename...> typename Tmpl, typename... Ts>
-    struct apply { using type = Tmpl<Ts...>; };
-    template <template<typename...> typename Tmpl, typename... Ts>
-    struct apply<Tmpl, std::tuple<Ts...>> : apply<Tmpl, Ts...> {};
-    template <template<typename...> typename Tmpl, typename... Ts>
-    using apply_t = apply<Tmpl, Ts...>::type;
     /// @}
 
     /// @brief A [<i>MetaTrait</i>](Trait.html) that composes type traits.

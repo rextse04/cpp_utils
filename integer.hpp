@@ -14,6 +14,7 @@
 #include <format>
 #include "operators.hpp"
 #include "type.hpp"
+#include "fsign.hpp"
 
 /**
  *  @file
@@ -161,15 +162,14 @@ namespace utils {
             typename AU = decltype(SelfD::to_underlying(std::declval<A>())),
             typename BU = decltype(SelfD::to_underlying(std::declval<B>()))>
         using integer_common_t = Trait<AU, BU>::type;
-        template <auto F, template<typename...> typename Trait>
+        template <typename F, template<typename...> typename Trait>
         struct integer_transform :
-            common_cast_transform<F, meta::composite<Trait, std::add_const, std::add_lvalue_reference>::template trait> {};
-        template <auto F>
+            fp::common_cast_params<F, meta::composite<Trait, std::add_const, std::add_lvalue_reference>::template trait> {};
+        template <typename F>
         struct integer_asg_wrap {
             template <typename A, typename B>
-            static constexpr A& operator()(A& a, B&& b) {
-                return a = F(a, static_cast<const A&>(std::forward<B>(b)));
-            }
+            static constexpr A& operator()(A& a, B&& b)
+            UTILS_AUTO_SIGN(a = F()(a, static_cast<const A&>(std::forward<B>(b))), return)
         };
     }
     /// @namespace utils::integral_behavior
@@ -206,50 +206,50 @@ namespace utils {
         /// @brief Convenience variable template to make an [<i>IntegerBehaviorProfile</i>](IntegerBehaviorProfile.html)
         /// for integral arithmetics.
         ///
-        /// For every relevant operator `@` and the corresponding functor `F` (supplied in template parameters),
+        /// For every relevant operator `@` and the corresponding functor type `F` (supplied in template parameters),
         /// the synthesized functor `op` behaves as follows:
-        /// 1. If `@` is a binary operator, `op(a, b)` is equivalent to `F(static_cast<const C&>(a), static_cast<const C&>(b))`;
+        /// 1. If `@` is a binary operator, `op(a, b)` is equivalent to `F()(static_cast<const C&>(a), static_cast<const C&>(b))`;
         /// where `a` and `b` are expressions of types `A` and `B` respectively,
         /// and `C` is `CommonTypeTrait<A, B>::type`.
         /// 2. If `@` is an assignment operator, `op(a, b)` is equivalent to `a = F(a, static_cast<const A&>(b))`,
         /// where `a` and `b` are expressions of types `A` and `B` respectively.
         /// @tparam Plus, Minus, Mul, Div, Mod:
-        /// Base functors from which functors supplied to `utils::integral_behavior::profile` are synthesized.
+        /// Functor types from which functors supplied to `utils::integral_behavior::profile` are synthesized.
         /// They must return an integer-like type on every well-formed invocation.
         /// @tparam BinaryTraits: Trait set supplied to `utils::integral_op_functors`.
         /// @tparam AsgTraits: Trait set supplied to `utils::integral_asg_op_functors`.
         template <
-            auto Plus, auto Minus, auto Mul, auto Div, auto Mod,
+            typename Plus, typename Minus, typename Mul, typename Div, typename Mod,
             template<typename, typename> typename CommonTypeTrait = sane_common_type,
             template<typename, typename> typename ResultTrait = CommonTypeTrait,
             typename BinaryTraits = default_binary_op_traits<CommonTypeTrait, ResultTrait>,
             typename AsgTraits = default_asg_op_traits>
         constexpr profile<{
-            .plus = detail::integer_transform<Plus, CommonTypeTrait>{},
-            .minus = detail::integer_transform<Minus, CommonTypeTrait>{},
-            .multiplies = detail::integer_transform<Mul, CommonTypeTrait>{},
-            .divides = detail::integer_transform<Div, CommonTypeTrait>{},
-            .modulus = detail::integer_transform<Mod, CommonTypeTrait>{},
-            .binary_traits = BinaryTraits{}
+            .plus = detail::integer_transform<Plus, CommonTypeTrait>(),
+            .minus = detail::integer_transform<Minus, CommonTypeTrait>(),
+            .multiplies = detail::integer_transform<Mul, CommonTypeTrait>(),
+            .divides = detail::integer_transform<Div, CommonTypeTrait>(),
+            .modulus = detail::integer_transform<Mod, CommonTypeTrait>(),
+            .binary_traits = BinaryTraits()
         }, {
-            .plus_asg = detail::integer_asg_wrap<Plus>{},
-            .minus_asg = detail::integer_asg_wrap<Minus>{},
-            .multiplies_asg = detail::integer_asg_wrap<Mul>{},
-            .divides_asg = detail::integer_asg_wrap<Div>{},
-            .modulus_asg = detail::integer_asg_wrap<Mod>{},
-            .asg_traits = AsgTraits{}
+            .plus_asg = detail::integer_asg_wrap<Plus>(),
+            .minus_asg = detail::integer_asg_wrap<Minus>(),
+            .multiplies_asg = detail::integer_asg_wrap<Mul>(),
+            .divides_asg = detail::integer_asg_wrap<Div>(),
+            .modulus_asg = detail::integer_asg_wrap<Mod>(),
+            .asg_traits = AsgTraits()
         }> profile_from;
 
         /// @brief Default C++ integral arithmetic rules.
         inline constexpr auto standard = profile_from<
-            std::plus{}, std::minus{}, std::multiplies{}, std::divides{}, std::modulus{}, std::common_type>;
+            std::plus<>, std::minus<>, std::multiplies<>, std::divides<>, std::modulus<>, std::common_type>;
 
         /// @brief Default C++ integral arithmetic rules, but the result type is determined by `utils::sane_common_type`.
         ///
         /// This prevents `(unsigned short)-1 * 2` from being undefined on a machine where `sizeof(int) == sizeof(short)`.
         /// It instead wraps around as expected.
         inline constexpr auto sane = profile_from<
-            std::plus{}, std::minus{}, std::multiplies{}, std::divides{}, std::modulus{}>;
+            std::plus<>, std::minus<>, std::multiplies<>, std::divides<>, std::modulus<>>;
 
         namespace detail {
             struct ub_plus {
@@ -276,7 +276,7 @@ namespace utils {
         }
         /// @brief Invokes undefined behavior for any overflow (even for unsigned types), in addition to standard C++ arithmetic rules.
         inline constexpr auto ub = profile_from<
-            detail::ub_plus{}, detail::ub_minus{}, detail::ub_multiplies{}, std::divides{}, std::modulus{}>;
+            detail::ub_plus, detail::ub_minus, detail::ub_multiplies, std::divides<>, std::modulus<>>;
 
         namespace detail {
             struct wrap_divides {
@@ -289,7 +289,7 @@ namespace utils {
         }
         /// @brief Wraps around for any overflow, even for signed types and division by -1.
         inline constexpr auto wrap = profile_from<
-            std::plus{}, std::minus{}, std::multiplies{}, detail::wrap_divides{}, std::modulus{},
+            std::plus<>, std::minus<>, std::multiplies<>, detail::wrap_divides, std::modulus<>,
             meta::composite<sane_common_type, std::make_unsigned>::trait, sane_common_type,
             default_binary_op_traits<sane_common_type, sane_common_type>>;
 
@@ -324,7 +324,7 @@ namespace utils {
         ///
         /// In particular, `signed_min % -1` is defined to be 0.
         inline constexpr auto saturation = profile_from<
-            detail::sat_plus{}, detail::sat_minus{}, detail::sat_multiplies{}, detail::sat_divides{}, detail::sat_modulus{}>;
+            detail::sat_plus, detail::sat_minus, detail::sat_multiplies, detail::sat_divides, detail::sat_modulus>;
 #undef UTILS_INTEGER_SAT_CLASS
 #undef UTILS_INTEGER_SAT_FUNC
 #endif
@@ -367,7 +367,7 @@ namespace utils {
         /// @brief Throws an exception for any overflow (including division) and division by 0.
         /// @remark Every arithmetic operation is defined under this trait.
         inline constexpr auto checked = profile_from<
-            detail::ckd_plus{}, detail::ckd_minus{}, detail::ckd_multiplies{}, detail::ckd_divides{}, detail::ckd_modulus{}>;
+            detail::ckd_plus, detail::ckd_minus, detail::ckd_multiplies, detail::ckd_divides, detail::ckd_modulus>;
 #undef UTILS_INTEGER_CKD_CLASS
     }
 
@@ -403,44 +403,44 @@ namespace utils {
         /// @brief Convenience variable template to make an [<i>IntegerBehaviorProfile</i>](IntegerBehaviorProfile.html)
         /// for bit operations.
         ///
-        /// For every relevant operator `@` and the corresponding functor `F` (supplied in template parameters),
+        /// For every relevant operator `@` and the corresponding functor type `F` (supplied in template parameters),
         /// the synthesized functor `op` behaves as follows:
-        /// 1. If `@` is a binary operator, `op(a, b)` is equivalent to `F(static_cast<const C&>(a), static_cast<const C&>(b))`;
+        /// 1. If `@` is a binary operator, `op(a, b)` is equivalent to `F()(static_cast<const C&>(a), static_cast<const C&>(b))`;
         /// where `a` and `b` are expressions of types `A` and `B` respectively,
         /// and `C` is `CommonTypeTrait<A, B>::type`.
         /// 2. If `@` is an assignment operator, `op(a, b)` is equivalent to `a = F(a, static_cast<const A&>(b))`,
         /// where `a` and `b` are expressions of types `A` and `B` respectively.
         /// @tparam BitAnd, BitOr, BitXor, BitNot:
-        /// Base functors from which functors supplied to `utils::bit_behavior::profile` are synthesized.
+        /// Functor types from which functors supplied to `utils::bit_behavior::profile` are synthesized.
         /// They must return an integer-like type on every well-formed invocation.
         /// @tparam BinaryTraits: Trait set supplied to `utils::bit_op_functors`.
         /// @tparam AsgTraits: Trait set supplied to `utils::bit_asg_op_functors`.
         template <
-            auto BitAnd, auto BitOr, auto BitXor, auto BitNot,
+            typename BitAnd, typename BitOr, typename BitXor, typename BitNot,
             template<typename, typename> typename CommonTypeTrait = sane_common_type,
             template<typename, typename> typename ResultTrait = CommonTypeTrait,
             typename BinaryTraits = default_binary_op_traits<ResultTrait>,
             typename AsgTraits = default_asg_op_traits>
         constexpr profile<{
-            .bit_and = utils::detail::integer_transform<BitAnd, CommonTypeTrait>{},
-            .bit_or = utils::detail::integer_transform<BitOr, CommonTypeTrait>{},
-            .bit_xor = utils::detail::integer_transform<BitXor, CommonTypeTrait>{},
-            .bit_not = BitNot,
-            .binary_traits = BinaryTraits{}
+            .bit_and = detail::integer_transform<BitAnd, CommonTypeTrait>(),
+            .bit_or = detail::integer_transform<BitOr, CommonTypeTrait>(),
+            .bit_xor = detail::integer_transform<BitXor, CommonTypeTrait>(),
+            .bit_not = BitNot(),
+            .binary_traits = BinaryTraits()
         }, {
-            .bit_and_asg = utils::detail::integer_asg_wrap<BitAnd>{},
-            .bit_or_asg = utils::detail::integer_asg_wrap<BitOr>{},
-            .bit_xor_asg = utils::detail::integer_asg_wrap<BitXor>{},
-            .asg_traits = AsgTraits{}
+            .bit_and_asg = detail::integer_asg_wrap<BitAnd>(),
+            .bit_or_asg = detail::integer_asg_wrap<BitOr>(),
+            .bit_xor_asg = detail::integer_asg_wrap<BitXor>(),
+            .asg_traits = AsgTraits()
         }> profile_from;
 
         /// @brief Default C++ bit operation rules.
         inline constexpr auto standard = profile_from<
-            std::bit_and{}, std::bit_or{}, std::bit_xor{}, std::bit_not{}, std::common_type>;
+            std::bit_and<>, std::bit_or<>, std::bit_xor<>, std::bit_not<>, std::common_type>;
 
         /// @brief Default C++ bit operation rules, but the result type is determined by `utils::sane_common_type`.
         inline constexpr auto sane = profile_from<
-            std::bit_and{}, std::bit_or{}, std::bit_xor{}, std::bit_not{}, sane_common_type>;
+            std::bit_and<>, std::bit_or<>, std::bit_xor<>, std::bit_not<>, sane_common_type>;
     }
 
     /// @namespace utils::shift_behavior
@@ -463,31 +463,31 @@ namespace utils {
         /// @brief Convenience variable template to make an [<i>IntegerBehaviorProfile</i>](IntegerBehaviorProfile.html)
         /// for bit shifts.
         ///
-        /// For every relevant operator `@` and the corresponding functor `F` (supplied in template parameters),
+        /// For every relevant operator `@` and the corresponding functor type `F` (supplied in template parameters),
         /// the synthesized functor `op` behaves as follows:
         /// 1. If `@` is a binary operator, `op(a, b)` is equivalent to `F(a, b)`.
         /// In other words, `op` is identical to `F` in this case.
         /// 2. If `@` is an assignment operator, `op(a, b)` is equivalent to `a = F(a, b)`.
         /// @tparam ShiftLeft, ShiftRight:
-        /// Base functors from which functors supplied to `utils::shift_behavior::profile` are synthesized.
+        /// Functor types from which functors supplied to `utils::shift_behavior::profile` are synthesized.
         /// They must return an integer-like type on every well-formed invocation.
         /// @tparam BinaryTraits: Trait set supplied to `utils::shift_op_functors`.
         /// @tparam AsgTraits: Trait set supplied to `utils::shift_asg_op_functors`.
-        template <auto ShiftLeft, auto ShiftRight,
+        template <typename ShiftLeft, typename ShiftRight,
             typename BinaryTraits = default_binary_op_traits,
             typename AsgTraits = default_asg_op_traits>
         constexpr profile<{
-            .shift_left = ShiftLeft,
-            .shift_right = ShiftRight,
-            .binary_traits = BinaryTraits{}
+            .shift_left = ShiftLeft(),
+            .shift_right = ShiftRight(),
+            .binary_traits = BinaryTraits()
         }, {
-            .shift_left_asg = asg_wrap<ShiftLeft>{},
-            .shift_right_asg = asg_wrap<ShiftRight>{},
-            .asg_traits = AsgTraits{}
+            .shift_left_asg = fp::asg_wrap<ShiftLeft>(),
+            .shift_right_asg = fp::asg_wrap<ShiftRight>(),
+            .asg_traits = AsgTraits()
         }> profile_from;
 
         /// @brief Default C++ bit-shift operation rules.
-        inline constexpr auto standard = profile_from<shift_left{}, shift_right{}>;
+        inline constexpr auto standard = profile_from<shift_left<>, shift_right<>>;
 
         namespace detail {
             struct scalar_shift_left {
@@ -524,7 +524,7 @@ namespace utils {
         /// Shifting by a negative `n` means shifting in the other direction,
         /// and we assume `a` has an infinite range before truncating it to the original type.
         /// @remark Every shift operation is defined under this trait.
-        inline constexpr auto scalar = profile_from<detail::scalar_shift_left{}, detail::scalar_shift_right{}>;
+        inline constexpr auto scalar = profile_from<detail::scalar_shift_left, detail::scalar_shift_right>;
 
 #define UTILS_INTEGER_CIRC_CLASS(op_name, func_name)\
     struct circ_##op_name {\
@@ -545,22 +545,22 @@ namespace utils {
         }
         /// @brief Circular bit-shifting.
         /// @remark Every shift operation is defined under this trait.
-        inline constexpr auto circular = profile_from<detail::circ_shift_left{}, detail::circ_shift_right{}>;
+        inline constexpr auto circular = profile_from<detail::circ_shift_left, detail::circ_shift_right>;
 #undef UTILS_INTEGER_CIRC_CLASS
 
         namespace detail {
-            template <auto F>
+            template <typename F>
             struct ckd_base {
                 template <typename T, typename N>
                 static constexpr decltype(auto) operator()(T&& t, N&& n) {
                     if (n < 0 || n >= width_of_v<std::remove_cvref_t<T>>) throw std::domain_error("shift out of range");
-                    return F(std::forward<T>(t), std::forward<N>(n));
+                    return F()(std::forward<T>(t), std::forward<N>(n));
                 }
             };
         }
         /// @brief Throws an exception for invalid `n`.
         /// @remark Every shift operation is defined under this trait.
-        inline constexpr auto checked = profile_from<detail::ckd_base<shift_left{}>{}, detail::ckd_base<shift_right{}>{}>;
+        inline constexpr auto checked = profile_from<detail::ckd_base<shift_left<>>, detail::ckd_base<shift_right<>>>;
     }
 
     namespace detail {

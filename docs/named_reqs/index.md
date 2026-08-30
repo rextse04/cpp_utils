@@ -44,9 +44,12 @@ Semantic requirements are usually divided into two parts:
 ### Allocators
 - @subpage BufferAllocator
 - @subpage ResourceAllocator
+### Functional Programming
+- @subpage FunctorAdaptor
 ### Operators
 - @subpage IntegerBehaviorProfile
 - @subpage OperatorFunctorSet
 ### Template Metaprogramming
 - @subpage Result
 - @subpage Trait
+- @subpage TupleLike
