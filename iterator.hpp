@@ -6,19 +6,26 @@
 
 /**
  * @file
- * @brief Additional iterator utilities and adaptors not provided by the standard library.
- * The purpose of this header is not to replace <ranges>, but rather to provide parallel utilities when standalone
- * iterators are needed, e.g. when writing containers and iterators of desired views depend on their parents.
+ * @brief Additional iterator utilities and adaptors.
  */
 
 namespace utils {
+    /// @group{iterator_category}
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that fetches the iterator category of `Iter`.
+    /// @{
+
+    /// @brief If `std::iterator_traits<Iter>::iterator_category` does not exist, instantiation gives an empty type.
     template <typename Iter>
-    struct iterator_category {
-        using type = std::iterator_traits<Iter>::iterator_category;
-    };
+    struct iterator_category {};
+    /// @brief Main specialization.
+    template <typename Iter>
+    requires requires { typename std::iterator_traits<Iter>::iterator_category; }
+    struct iterator_category<Iter> { using std::iterator_traits<Iter>::iterator_category; };
     template <typename Iter>
     using iterator_category_t = iterator_category<Iter>::type;
+    /// @}
 
+    /// @brief A thin wrapper around `T*`.
     template <typename T>
     class pointer_iterator {
     public:
@@ -32,9 +39,12 @@ namespace utils {
     private:
         pointer ptr_;
     public:
+        /// @brief Constructs a `pointer_iterator` with `nullptr` as the underlying pointer.
         constexpr pointer_iterator() noexcept : ptr_(nullptr) {}
+        /// @brief Constructs a `pointer_iterator` with `ptr` as the underlying pointer.
         constexpr pointer_iterator(pointer ptr) noexcept : ptr_(ptr) {}
 
+        /// @brief Returns the underlying pointer.
         constexpr pointer get() const noexcept { return ptr_; }
 
         constexpr reference operator*() const noexcept { return *ptr_; }
@@ -53,6 +63,10 @@ namespace utils {
         friend constexpr auto operator==(pointer_iterator a, pointer_iterator b) noexcept { return a.ptr_ == b.ptr_; }
         friend constexpr auto operator<=>(pointer_iterator a, pointer_iterator b) noexcept { return a.ptr_ <=> b.ptr_; }
     };
+    /// @brief A [<i>ValueTrait</i>](Trait.html) which wraps `Iter` into an `utils::pointer_iterator` if it is a pointer,
+    /// and returns `Iter` otherwise.
+    ///
+    /// This is useful when an iterator of a class type is required, for example, for inheritance.
     template <typename Iter>
     using iterator_wrapper = std::conditional_t<std::is_pointer_v<Iter>, pointer_iterator<std::remove_pointer_t<Iter>>, Iter>;
 
@@ -64,6 +78,7 @@ namespace utils {
             { f(std::forward<Args>(args)...) } -> can_reference;
         };
     }
+    /// @brief An iterator adaptor which transforms the dereferenced value using the stored functor when dereferenced.
     template <typename Iter, typename F>
     requires (
         std::input_or_output_iterator<Iter> &&

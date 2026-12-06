@@ -7,7 +7,7 @@
 
 /**
  * @file
- * @brief Type manipulation and qualification utilities for compile-time type introspection and transformation.
+ * @brief Type manipulation utilities for compile-time type introspection and transformation.
  */
 
 namespace utils {
@@ -257,37 +257,21 @@ namespace utils {
     concept can_reference = requires { typename std::type_identity_t<T&>; };
 
     /// @brief A class that cannot be copied or moved.
-    /// @remark Useful as a base class for types that should only be used by reference or unique ownership.
+    ///
+    /// A common use case for the class is as a base class for classes which are only supposed to live as temporaries.
     struct stale_class {
-        constexpr stale_class() = default; ///< Default constructor is allowed
-        stale_class(const stale_class&) = delete; ///< Deleted copy constructor
-        stale_class(stale_class&&) = delete; ///< Deleted move constructor
-        stale_class& operator=(const stale_class&) = delete; ///< Deleted copy assignment
-        stale_class& operator=(stale_class&&) = delete; ///< Deleted move assignment
-    };
-
-    /// @brief A key type that can only be constructed by specified friend types.
-    /// @tparam Ts The friend types that can construct instances of this key (C++26 variadic friends).
-    /// @remark When __cpp_variadic_friend is not supported, only a single template parameter `T` is used.
-    /// @remark Useful for controlled access to private or protected constructors.
-#ifdef __cpp_variadic_friend
-    template <typename... Ts>
-#else
-    template <typename T>
-#endif
-    class key {
-        constexpr key() noexcept = default; ///< Default constructor (accessible only to friends)
-#ifdef __cpp_variadic_friend
-        friend Ts...;
-#else
-        friend T;
-#endif
+        constexpr stale_class() = default;
+        stale_class(const stale_class&) = delete;
+        stale_class(stale_class&&) = delete;
+        stale_class& operator=(const stale_class&) = delete;
+        stale_class& operator=(stale_class&&) = delete;
     };
 
     /// @brief A sink type that discards any arguments passed to its constructor.
     /// @remark Useful for testing, forwarding, or handling variadic arguments that should be ignored.
     struct sink {
-        constexpr sink(auto&&...) noexcept {} ///< Accepts any arguments and discards them
+        /// @brief The universal constructor accepts and discards any arguments.
+        constexpr sink(auto&&...) noexcept {}
     };
 
     /// @brief A wrapper around references to temporaries.
@@ -303,6 +287,7 @@ namespace utils {
     /// @remark Despite the intended use case, it is still safe to bind a `tref` to any objects.
     /// @tparam Ref: Type of object the underlying reference refers to.
     /// @see unwrap_reference
+    /// @see unwrap_ref_decay
     template <typename Ref>
     requires (std::is_reference_v<Ref>)
     class tref : public stale_class {
@@ -362,8 +347,8 @@ namespace utils {
     using unwrap_reference_t = unwrap_reference<T>::type;
     /// @}
     /// @group{unwrap_ref_decay}
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies `utils::wrap_reference` on a type after decaying it.
-    /// @remark Unlike `utils::wrap_reference`, if the program adds any specializations to the class template,
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies `utils::unwrap_reference` on a type after decaying it.
+    /// @remark Unlike `utils::unwrap_reference`, if the program adds any specializations to the class template,
     /// the program is ill-formed, no diagnostics required.
     /// @{
 
@@ -417,7 +402,6 @@ namespace utils {
         if (std::is_rvalue_reference_v<T>) return static_cast<apply_qualifiers_t<U&&, q>>(u);
         else return static_cast<apply_qualifiers_t<U&, q>>(u);
     }
-    /// @group{moving_forward}
     /// @brief Forwards `t` if it is an l-value reference, or constructs a new instance of `T` from `t` otherwise.
     ///
     /// This is useful when it is unknown whether `t` is a temporary, but lifetime safety is required.
@@ -430,6 +414,7 @@ namespace utils {
     requires (std::is_constructible_v<T, T&&>) {
         return std::forward<T>(t);
     }
+    /// @group{forward_shared}
     /// @brief Forwards `t` if it is an l-value reference, adds const to it if it is an r-value reference.
     ///
     /// This is useful when an object is potentially shared by multiple entities,

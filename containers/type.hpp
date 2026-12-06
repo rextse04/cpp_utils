@@ -7,7 +7,7 @@
 
 /**
  * @file
- * @brief Common type utilities for custom containers.
+ * @brief Common type utilities for library containers.
  */
 
 namespace utils {

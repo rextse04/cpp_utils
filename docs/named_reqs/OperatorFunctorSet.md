@@ -66,13 +66,18 @@ if it satisfies all requirements below, for each @f$I\in[N]@f$.
             </li>
             <li><code>C&lt;TR, A, B&gt;::value</code> is <code>true</code>.</li>
             <li><code>exp</code> is well-formed.</li>
+            <li>
+                Either <code>R&lt;TR, A, B&gt;</code> is <code>utils::deduce_t</code>,
+                or <code>exp</code> is explicitly convertible to <code>R&lt;TR, A, B&gt;</code>.
+            </li>
         </ul>
         <b>Effects</b>
         <ul>
             <li>
-                If <code>R&lt;A, B&gt;&gt;</code> is <code>utils::deduce_t</code>, <code>a @_I b</code> is equivalent to <code>exp</code>;
+                If <code>R&lt;TR, A, B&gt;</code> is <code>utils::deduce_t</code>, <code>a @_I b</code> is equivalent to <code>exp</code>;
                 otherwise, it is equivalent to <code>static_cast&lt;R&lt;TR, A, B&gt;&gt;(exp)</code>.
             </li>
+            <li><code>a @_I b</code> is <code>noexcept</code> specified according to its equivalent expression.</li>
         </ul>
     </td>
 </tr>
@@ -92,6 +97,7 @@ if it satisfies all requirements below, for each @f$I\in[N]@f$.
         <b>Effects</b>
         <ul>
             <li><code>a @_I b</code> is equivalent to <code>exp, a</code> (disregarding overloading of the comma operator).</li>
+            <li><code>a @_I b</code> is <code>noexcept</code> specified according to <code>exp</code>.</li>
         </ul>
     </td>
 </tr>
@@ -106,6 +112,10 @@ if it satisfies all requirements below, for each @f$I\in[N]@f$.
             <li><code>OpI</code> is not <code>utils::disable_op</code>.</li>
             <li><code>C&lt;TR&gt;::value</code> is <code>true</code>.</li>
             <li><code>exp</code> is well-formed.</li>
+            <li>
+                Either <code>R&lt;TR&gt;</code> is <code>utils::deduce_t</code>,
+                or <code>exp</code> is explicitly convertible to <code>R&lt;TR&gt;</code>.
+            </li>
         </ul>
         <b>Effects</b>
         <ul>
@@ -114,6 +124,7 @@ if it satisfies all requirements below, for each @f$I\in[N]@f$.
                 is equivalent to <code>exp</code> if <code>R&lt;TR&gt;</code> is <code>utils::deduce_t</code>,
                 or <code>static_cast&lt;R&lt;TR&gt;&gt;(exp)</code> otherwise.
             </li>
+            <li><code>@_I a</code>/<code>a @_I</code> is <code>noexcept</code> specified according to its equivalent expression.</li>
         </ul>
     </td>
 </tr>
@@ -134,6 +145,7 @@ if it satisfies all requirements below, for each @f$I\in[N]@f$.
             <li>
                 <code>@_I a</code> is equivalent to <code>exp, a</code> (disregarding overloading for the comma operator).
             </li>
+            <li><code>@_I a</code> is <code>noexcept</code> specified according to <code>exp</code>.</li>
         </ul>
     </td>
 </tr>

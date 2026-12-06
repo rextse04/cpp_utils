@@ -148,6 +148,12 @@ BOOST_AUTO_TEST_CASE(composition_test) {
         >> (string_builder("d") ^ variadic)
         >> end;
     BOOST_CHECK_EQUAL(f1('0', "1"s, "2"sv, 3, 4.0, std::byte(5)), "d c 3 2 c 3 2 b 0 4 b 0 4 a 1 a 1");
+    const auto f2 =
+        +(string_builder("a") ^ arity<2>, string_builder("b") ^ arity<1>, string_builder("c") ^ variadic);
+    const auto r2 = make_tuple_from(f2(0, 1, 2, 3, 4, 5));
+    BOOST_CHECK_EQUAL(get<0>(r2), "a 0 1");
+    BOOST_CHECK_EQUAL(get<1>(r2), "b 2");
+    BOOST_CHECK_EQUAL(get<2>(r2), "c 3 4 5");
 }
 
 BOOST_AUTO_TEST_CASE(composition_lifetime_test) {

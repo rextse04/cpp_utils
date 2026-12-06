@@ -4,7 +4,7 @@
 #include <concepts>
 #include <utility>
 #include "functional.hpp"
-#include "type.hpp"
+#include "fsign.hpp"
 
 /**
  * @file
@@ -18,62 +18,104 @@ namespace utils {
 #define UTILS_BINARY_OP(op, name, classname)\
     template <typename A, typename B,\
         typename AD = std::remove_cvref_t<A>, typename BD = std::remove_cvref_t<B>,\
-        typename Self = std::conditional_t<std::derived_from<AD, classname>, A&&, B&&>, typename SelfD = std::remove_cvref_t<Self>>\
+        typename Self = std::conditional_t<std::derived_from<AD, classname>, A&&, B&&>,\
+        auto C = detail::binary_op_closure<Funcs, Funcs.name, Self, A, B>()>\
     friend constexpr decltype(auto) operator op(A&& a, B&& b)\
+    noexcept(noexcept(C(std::forward<A>(a), std::forward<B>(b))))\
     requires (\
         !std::is_same_v<decltype(Funcs.name), disable_op_t> &&\
         (std::derived_from<AD, classname> || std::derived_from<BD, classname>) &&\
         decltype(Funcs.binary_traits)::template constraint<Self, AD, BD>::value &&\
-        requires { Funcs.name(SelfD::to_underlying(std::forward<A>(a)), SelfD::to_underlying(std::forward<B>(b))); }\
+        requires { C(std::forward<A>(a), std::forward<B>(b)); }\
     ) {\
-        using R = decltype(Funcs.binary_traits)::template result<Self, A&&, B&&>::type;\
-        const auto ret = [&a, &b] {\
-            return Funcs.name(SelfD::to_underlying(std::forward<A>(a)), SelfD::to_underlying(std::forward<B>(b)));\
-        };\
-        if constexpr (std::is_same_v<R, deduce_t>) return ret();\
-        else return static_cast<R>(ret());\
+        return C(std::forward<A>(a), std::forward<B>(b));\
     }
 #define UTILS_ASG_OP(op, name)\
-    template <typename Self, typename Other, typename SelfD = std::remove_cvref_t<Self>>\
-    constexpr decltype(auto) operator op(this Self&& self, Other&& other)\
+    template <typename Self, typename Other, auto C = detail::binary_op_closure<Funcs, Funcs.name, Self, Self, Other, deduce_t>()>\
+    constexpr Self& operator op(this Self&& self, Other&& other)\
+    noexcept(noexcept(C(std::forward<Self>(self), std::forward<Other>(other))))\
     requires (\
         !std::is_same_v<decltype(Funcs.name), disable_op_t> &&\
         decltype(Funcs.asg_traits)::template constraint<Self&&, Self&&, Other&&>::value &&\
-        requires { Funcs.name(SelfD::to_underlying(std::forward<Self>(self)), SelfD::to_underlying(std::forward<Other>(other))); }\
+        requires { C(std::forward<Self>(self), std::forward<Other>(other)); }\
     ) {\
-        Funcs.name(SelfD::to_underlying(std::forward<Self>(self)), SelfD::to_underlying(std::forward<Other>(other)));\
+        C(std::forward<Self>(self), std::forward<Other>(other));\
         return self;\
     }
 #define UTILS_UNARY_OP(op, name, ...)\
-    template <typename Self, typename SelfD = std::remove_cvref_t<Self>>\
+    template <typename Self, auto C = detail::unary_op_closure<Funcs, Funcs.name, Self>()>\
     constexpr decltype(auto) operator op(this Self&& self __VA_OPT__(,) __VA_ARGS__)\
+    noexcept(noexcept(C(std::forward<Self>(self))))\
     requires (\
         !std::is_same_v<decltype(Funcs.name), disable_op_t> &&\
         decltype(Funcs.unary_traits)::template constraint<Self&&>::value &&\
-        requires { Funcs.name(SelfD::to_underlying(std::forward<Self>(self))); }\
+        requires { C(std::forward<Self>(self)); }\
     ) {\
-        const auto ret = [&self] { return Funcs.name(SelfD::to_underlying(std::forward<Self>(self))); };\
-        using R = decltype(Funcs.unary_traits)::template result<Self&&>::type;\
-        if constexpr (std::is_same_v<R, deduce_t>) return ret();\
-        else return static_cast<R>(ret());\
+        return C(std::forward<Self>(self));\
     }
 #define UTILS_FIX_OP(op, name)\
-    template <typename Self, typename SelfD = std::remove_cvref_t<Self>>\
-    constexpr decltype(auto) operator op(this Self&& self)\
+    template <typename Self, auto C = detail::unary_op_closure<Funcs, Funcs.pre_##name, Self, deduce_t>()>\
+    constexpr Self& operator op(this Self&& self)\
+    noexcept(noexcept(C(std::forward<Self>(self))))\
     requires (\
         !std::is_same_v<decltype(Funcs.pre_##name), disable_op_t> &&\
         decltype(Funcs.unary_traits)::template constraint<Self&&>::value &&\
-        requires { Funcs.pre_##name(SelfD::to_underlying(std::forward<Self>(self))); }\
+        requires { C(std::forward<Self>(self)); }\
     ) {\
-        Funcs.pre_##name(SelfD::to_underlying(std::forward<Self>(self)));\
+        C(std::forward<Self>(self));\
         return self;\
     }\
     UTILS_UNARY_OP(op, post_##name, int)
 
-    /// @brief Denotes an operator should be disabled.
+    /// @brief Indicates that an operator should be disabled.
     inline constexpr struct disable_op_t {} disable_op;
-    /// @brief Denotes the return type of the operator overloading function should be automatically deduced (by `decltype(auto)`).
+    /// @brief Indicates that the return type of the operator overloading function should be automatically deduced
+    /// (by `decltype(auto)`).
     struct deduce_t;
+    namespace detail {
+        template <const auto& Funcs, const auto& Op, typename Self, typename A, typename B,
+            typename R = decltype(Funcs.binary_traits)::template result<Self&&, A&&, B&&>::type>
+        struct binary_op_closure {
+        private:
+            using SelfD = std::remove_cvref_t<Self>;
+
+            static constexpr decltype(auto) do_call(A&& a, B&& b)
+            UTILS_AUTO_SIGN(Op(SelfD::to_underlying(std::forward<A>(a)), SelfD::to_underlying(std::forward<B>(b))), return)
+        public:
+            static constexpr decltype(auto) operator()(A&& a, B&& b)
+            noexcept(noexcept(do_call(std::forward<A>(a), std::forward<B>(b))))
+            requires (std::is_same_v<R, deduce_t> && requires { do_call(std::forward<A>(a), std::forward<B>(b)); }) {
+                return do_call(std::forward<A>(a), std::forward<B>(b));
+            }
+
+            static constexpr R operator()(A&& a, B&& b)
+            noexcept(noexcept(static_cast<R>(do_call(std::forward<A>(a), std::forward<B>(b)))))
+            requires (!std::is_same_v<R, deduce_t> && requires { static_cast<R>(do_call(std::forward<A>(a), std::forward<B>(b))); }) {
+                return static_cast<R>(do_call(std::forward<A>(a), std::forward<B>(b)));
+            }
+        };
+        template <const auto& Funcs, const auto& Op, typename Self,
+            typename R = decltype(Funcs.unary_traits)::template result<Self&&>::type>
+        struct unary_op_closure {
+        private:
+            using SelfD = std::remove_cvref_t<Self>;
+
+            static constexpr decltype(auto) do_call(Self&& self)
+            UTILS_AUTO_SIGN(Op(SelfD::to_underlying(std::forward<Self>(self))), return)
+        public:
+            static constexpr decltype(auto) operator()(Self&& self)
+            noexcept(noexcept(do_call(std::forward<Self>(self))))
+            requires (std::is_same_v<R, deduce_t> && requires { do_call(std::forward<Self>(self)); }) {
+                return do_call(std::forward<Self>(self));
+            }
+
+            static constexpr R operator()(Self&& self)
+            noexcept(noexcept(static_cast<R>(do_call(std::forward<Self>(self)))))
+            requires (!std::is_same_v<R, deduce_t> && requires { static_cast<R>(do_call(std::forward<Self>(self))); }) {
+                return static_cast<R>(do_call(std::forward<Self>(self)));
+            }
+        };
+    }
     /// @brief The default trait set for binary operators, except assignment and prefix operators.
     struct default_binary_op_traits {
         template <typename, typename, typename>

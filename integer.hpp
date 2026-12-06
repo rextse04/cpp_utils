@@ -725,7 +725,9 @@ namespace utils {
         constexpr operator U() const noexcept { return static_cast<U>(under_); }
 
         /// @brief Returns the underlying object.
-        constexpr T operator+() const noexcept { return under_; }
+        constexpr T get() const noexcept { return under_; }
+        /// @brief Returns the underlying object with promotion.
+        constexpr auto operator+() const noexcept { return +under_; }
 
         /// @brief `operator<<` overload for output streams.
         template <typename CharT, typename Traits>

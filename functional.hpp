@@ -593,7 +593,8 @@ struct std::tuple_size<utils::fp::detail::tuple_impl<Fs, std::index_sequence<Idx
 /// However, the lifetime of the result of `f` is only extended to the invocation of the functor adaptor,
 /// which means the returned reference is dangling.
 /// To mitigate this, unless returning rvalue references is desired behavior,
-/// a composition chain should always end with `utils::fp::end`, which forces move-construction.
+/// a composition chain should always be terminated with a safe composition terminator.
+/// The recommended composition terminator in the majority of scenarios is `utils::fp::end`, which forces move-construction.
 ///
 /// <h3>Example</h3>
 /// @include examples/functional/main.cpp
@@ -645,7 +646,7 @@ namespace utils::fp {
     /// 1. `Tuple` is [<i>StructuralTupleLike</i>](TupleLike.html); and
     /// 2. constructing every element in the returned tuple from its corresponding element in `t` is well-formed.
     ///
-    /// Moreover, the function is only `noexcept` if the operation is `noexcept`.
+    /// Moreover, the function is only `noexcept` if the operation described in (2) is `noexcept`.
     template <typename Tuple>
     constexpr auto make_tuple_from(Tuple&& t)
     UTILS_AUTO_SIGN(detail::make_tuple_from_impl(
@@ -878,6 +879,30 @@ namespace utils::fp {
             map_params(
                 fp::forward_as_tuple(detail::get<0>(std::forward<Self>(self))),
                 sequence_map_t<std::make_index_sequence<sizeof...(Args) * N>, [](std::size_t idx) { return idx / N; }>{})
+            (forward_shared<Args>(args)...),
+        return)
+    };
+    /// @}
+
+    /// @defgroup fpcycle_params utils::fp::cycle_params
+    /// @brief A [<i>PureFunctorAdaptor</i>(FunctorAdaptor.html) which repeats the parameter sequence `N` times
+    /// when calling the underlying functor.
+    /// @{
+
+    template <typename F, std::size_t N>
+    struct cycle_params : tuple<F> {
+        /// Formally, let `f` be the underlying functor of `self`, and `a_1`, ..., `a_M` be any combination of expressions.
+        /// Then the expression `self(a_1, ..., a_M)` is equivalent to `f(r_11, ..., r_M1, ..., r_1N, ..., r_MN)`,
+        /// where `r_IJ` is an `utils::forward_shared` reference to `a_I` for @f$I\in[M]@f$ and @f$J\in[N]@f$.
+        ///
+        /// The behavior is unspecified if `sizeof...(Args) * N`, if taken as multiplication of two infinite-range integers,
+        /// is larger than `SIZE_MAX`.
+        template <typename Self, typename... Args>
+        constexpr decltype(auto) operator()(this Self&& self, Args&&... args)
+        UTILS_AUTO_SIGN(
+            map_params(
+                fp::forward_as_tuple(detail::get<0>(std::forward<Self>(self))),
+                sequence_map_t<std::make_index_sequence<sizeof...(Args) * N>, [](std::size_t idx) { return idx % N; }>{})
             (forward_shared<Args>(args)...),
         return)
     };
@@ -1216,6 +1241,15 @@ namespace utils::fp {
         partition_params<detail::tuple_impl<std::tuple<tref<Gs>...>, std::index_sequence<SB...>>, Bs...>&& b) noexcept {
         return {{detail::get<SA>(a).get()..., detail::get<SB>(b).get()...}};
     }
+    /// @brief Converts a composition step into a composition chain.
+    /// @returns An `utils::fp::partition_params` which is the same as `cs` except every underlying functor
+    /// is converted to its owning counterpart obtained through `utils::unwrap_reference`.
+    /// @warning The returned composition chain is unterminated, which means the returned tuple may contain dangling references.
+    template <typename... Fs, std::size_t... SA, std::size_t... As>
+    constexpr auto operator+(partition_params<detail::tuple_impl<std::tuple<tref<Fs>...>, std::index_sequence<SA...>>, As...>&& cs)
+    -> partition_params<detail::tuple_impl<std::tuple<unwrap_reference_t<tref<Fs>>...>, std::index_sequence<SA...>>, As...> {
+        return {{detail::get<SA>(cs).get()...}};
+    }
     namespace detail {
         template <typename F, typename G>
         struct composition_impl {
@@ -1342,6 +1376,11 @@ namespace utils::fp {
                 template <typename F>
                 struct trait { using type = fp::repeat_params<F, N>; };
             };
+            template <std::size_t N>
+            struct cycle_params {
+                template <typename F>
+                struct trait { using type = fp::cycle_params<F, N>; };
+            };
             template <typename F>
             struct reverse_params_trait { using type = fp::reverse_params<F>; };
             template <std::ptrdiff_t S>
@@ -1395,6 +1434,10 @@ namespace utils::fp {
         /// @brief Adaptor object for `utils::fp::repeat_params`.
         template <std::size_t N>
         constexpr adaptor_object<detail::repeat_params<N>::template trait> repeat_params;
+        /// @ingroup fprepeat_params
+        /// @brief Adaptor object for `utils::fp::cycle_params`.
+        template <std::size_t N>
+        constexpr adaptor_object<detail::cycle_params<N>::template trait> cycle_params;
         /// @ingroup fpreverse_params
         /// @brief Adaptor object for `utils::fp::reverse_params`.
         inline constexpr adaptor_object<detail::reverse_params_trait> reverse_params;
