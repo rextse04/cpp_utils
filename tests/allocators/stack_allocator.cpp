@@ -1,6 +1,6 @@
 #define BOOST_TEST_MODULE allocators/stack_allocator.hpp
-#include "common.hpp"
-#include "allocators/stack_allocator.hpp"
+#include <common.hpp>
+#include <allocators/stack_allocator.hpp>
 #include <cstddef>
 #include <cstdint>
 

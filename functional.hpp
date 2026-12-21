@@ -2,9 +2,9 @@
 #include <utility>
 #include <type_traits>
 #include <algorithm>
-#include "type.hpp"
-#include "meta.hpp"
-#include "fsign.hpp"
+#include <type.hpp>
+#include <meta.hpp>
+#include <fsign.hpp>
 
 /**
  * @file
@@ -15,6 +15,12 @@ namespace utils {
     /// @name Additional Functors
     /// @{
 
+    /// @brief Constant functor.
+    /// @tparam Result: the value returned by the functor
+    template <auto Result>
+    struct constant {
+        static constexpr auto operator()(auto&&...) { return Result; }
+    };
     /// @group{cast}
     /// @brief Functor for perform `static_cast`.
     /// @tparam From: If `void`, parameter and return types are automatically deduced.
@@ -310,6 +316,20 @@ namespace utils {
     struct move_construct<> {
         template <typename T>
         static constexpr T operator()(T&& obj) { return T(std::move(obj)); }
+    };
+    /// @}
+    /// @group{pass}
+    /// @brief Functor that always does nothing.
+    /// @tparam Args: Parameter types accepted by the functor. If `Args` is `void`, the functor accepts variadic arguments.
+    /// @{
+
+    template <typename... Args>
+    struct pass {
+        static constexpr void operator()(Args&&...) {}
+    };
+    template <>
+    struct pass<void> {
+        static constexpr void operator()(auto&&...) {}
     };
     /// @}
     /// @}
@@ -701,7 +721,7 @@ namespace utils::fp {
         /// @brief Returns a const reference to the parent `std::tuple`.
         constexpr const std::tuple<Ts...>& operator()(auto&&...) const noexcept { return *this; }
     };
-    /// @defgroup fpreplacectad utils::fp::replace Deduction Guides
+    /// @defgroup fpreplacectad Deduction Guides for utils::fp::replace
     /// @brief Deduction guides for `utils::fp::replace` correspond exactly to that for `std::tuple`.
     /// @{
 

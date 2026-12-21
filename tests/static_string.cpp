@@ -1,6 +1,6 @@
 #include <iostream>
 #include <print>
-#include "static_string.hpp"
+#include <static_string.hpp>
 
 using namespace utils;
 using namespace utils::static_string_literals;

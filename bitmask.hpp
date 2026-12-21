@@ -1,42 +1,52 @@
 #pragma once
+#include <type_traits>
+#include <utility>
 
 /**
  * @file
  * @brief Utility to enable bitmask operations on an enumeration type.
  */
 
+/// @group{enable_bitmask_on}
+/// @brief An utility to automatically apply bitmask operations on specified enumeration types.
+///
+/// Operator overloads
+/// @{
+
 namespace utils {
-    /// @brief A convenience macro to enable bitmask operations on an enumeration `T`.
+    /// @brief Indicates whether bitmask operations are (automatically) enabled on an enumeration type `T`.
     ///
-    /// The macro must be applied in the same namespace as `T` to allow ADL lookup.
-    /// The program is ill-formed if `T` is not an enumeration type.
-#define UTILS_BITMASK(T)\
-    static_assert(std::is_enum_v<T>, "T must be an enumeration type");\
-    constexpr auto operator+(T a) noexcept {\
-        return std::to_underlying(a);\
-    }\
-    constexpr T operator|(T a, T b) noexcept {\
-        return static_cast<T>(+a | +b);\
-    }\
-    constexpr T& operator|=(T& a, T b) noexcept {\
-        return a = a | b;\
-    }\
-    constexpr T operator&(T a, T b) noexcept {\
-        return static_cast<T>(+a & +b);\
-    }\
-    constexpr T& operator&=(T& a, T b) noexcept {\
-        return a = a & b;\
-    }\
-    constexpr T operator^(T a, T b) noexcept {\
-        return static_cast<T>(+a ^ +b);\
-    }\
-    constexpr T& operator^=(T& a, T b) noexcept {\
-        return a = a ^ b;\
-    }\
-    constexpr T operator~(T a) noexcept {\
-        return static_cast<T>(~+a);\
-    }\
-    constexpr bool operator*(T a, T b) noexcept {\
-        return +a & +b;\
-    }
+    /// A program may specialize `utils::enable_bitmask` to `true` or `false` for cv-unqualified program-defined enumeration types.
+    /// Such specializations must be usable in constant expressions and have type `const bool`.
+    template <typename E>
+    requires (std::is_enum_v<E> && !std::is_const_v<E> && !std::is_volatile_v<E>)
+    constexpr bool enable_bitmask = false;
 }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr std::underlying_type_t<E> operator+(E e) noexcept { return std::to_underlying(e); }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr E operator&(E a, E b) noexcept { return static_cast<E>(+a & +b); }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr E& operator&=(E& a, E b) noexcept { return a = a & b; }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr E operator|(E a, E b) noexcept { return static_cast<E>(+a | +b); }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr E& operator|=(E& a, E b) noexcept { return a = a | b; }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr E operator^(E a, E b) noexcept { return static_cast<E>(+a ^ +b); }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr E& operator^=(E& a, E b) noexcept { return a = a ^ b; }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr E operator~(E e) noexcept { return ~e; }
+template <typename E>
+requires (utils::enable_bitmask<E>)
+constexpr bool operator*(E a, E b) noexcept { return +a & +b; }
+/// @}

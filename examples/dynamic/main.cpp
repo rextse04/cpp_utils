@@ -1,6 +1,6 @@
 #define UTILS_DYN_NO_ARR
 
-#include "dynamic.hpp"
+#include <dynamic.hpp>
 #include <cmath>
 #include <iostream>
 #include <string_view>

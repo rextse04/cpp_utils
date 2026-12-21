@@ -1,4 +1,4 @@
-#include "self.hpp"
+#include <self.hpp>
 
 namespace random {
     struct test {

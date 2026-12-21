@@ -44,6 +44,8 @@ Semantic requirements are usually divided into two parts:
 ### Allocators
 - @subpage BufferAllocator
 - @subpage ResourceAllocator
+### Containers
+- @subpage Graph
 ### Functional Programming
 - @subpage FunctorAdaptor
 ### Operators

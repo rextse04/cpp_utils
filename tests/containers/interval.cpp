@@ -1,6 +1,6 @@
 #define BOOST_TEST_MODULE containers/interval.hpp
-#include "common.hpp"
-#include "containers/interval.hpp"
+#include <common.hpp>
+#include <containers/interval.hpp>
 
 using namespace utils;
 

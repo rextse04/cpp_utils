@@ -3,7 +3,9 @@
 #include <concepts>
 #include <memory>
 #include <compare>
-#include "memory.hpp"
+#include <string>
+#include <memory.hpp>
+#include <type.hpp>
 
 /**
  * @file
@@ -20,6 +22,17 @@ namespace utils {
     concept container_allocator =
         std::is_same_v<T, detail::void_allocator_t> || (simple_allocator<T> && std::uses_allocator_v<C, T>);
 
+    namespace detail {
+        template <typename C, typename = void>
+        struct allocator_of { using type = std::allocator<typename C::value_type>; };
+        template <typename C>
+        struct allocator_of<C, std::void_t<typename C::allocator_type>> { using type = C::allocator_type; };
+        template <typename CharT, typename Traits, typename Allocator>
+        struct allocator_of<std::basic_string<CharT, Traits, Allocator>> { using type = std::allocator<CharT>; };
+        template <typename C>
+        using allocator_of_t = allocator_of<C>::type;
+    }
+
     /// @brief C++ named requirements: <i>EmplaceConstructible</i>
     /// @{
 
@@ -27,9 +40,10 @@ namespace utils {
     concept emplace_constructible = requires(Allocator m, T* p, Args&&... args) {
         std::allocator_traits<Allocator>::construct(m, p, static_cast<Args&&>(args)...);
     };
-    /// @tparam C: <i>AllocatorAwareContainer</i>
+    /// @tparam C: <i>Container</i>
+    /// @note `C` is treated as allocator-aware if `typename C::allocator_type` is well-formed.
     template <typename C, typename... Args>
-    concept emplace_constructible_into = emplace_constructible<typename C::value_type, typename C::allocator_type, Args...>;
+    concept emplace_constructible_into = emplace_constructible<typename C::value_type, detail::allocator_of_t<C>, Args...>;
     /// @}
 
     /// @brief C++ named requirements: <i>DefaultInsertable</i>
@@ -37,9 +51,9 @@ namespace utils {
 
     template <typename T, typename Allocator>
     concept default_insertable = emplace_constructible<T, Allocator>;
-    /// @tparam C: <i>AllocatorAwareContainer</i>
+    /// @copydoc emplace_constructible_into
     template <typename C>
-    concept default_insertable_into = default_insertable<typename C::value_type, typename C::allocator_type>;
+    concept default_insertable_into = default_insertable<typename C::value_type, detail::allocator_of_t<C>>;
     /// @}
 
     /// @brief C++ named requirements: <i>MoveInsertable</i>
@@ -47,9 +61,9 @@ namespace utils {
 
     template <typename T, typename Allocator>
     concept move_insertable = emplace_constructible<T, Allocator, T&&>;
-    /// @tparam C: <i>AllocatorAwareContainer</i>
+    /// @copydoc emplace_constructible_into
     template <typename C>
-    concept move_insertable_into = move_insertable<typename C::value_type, typename C::allocator_type>;
+    concept move_insertable_into = move_insertable<typename C::value_type, detail::allocator_of_t<C>>;
     /// @}
 
     /// @brief C++ named requirements: <i>CopyInsertable</i>
@@ -60,9 +74,9 @@ namespace utils {
         emplace_constructible<T, Allocator, T&> &&
         emplace_constructible<T, Allocator, const T&> &&
         emplace_constructible<T, Allocator, const T&&>;
-    /// @tparam C: <i>AllocatorAwareContainer</i>
+    /// @copydoc emplace_constructible_into
     template <typename C>
-    concept copy_insertable_into = copy_insertable<typename C::value_type, typename C::allocator_type>;
+    concept copy_insertable_into = copy_insertable<typename C::value_type, detail::allocator_of_t<C>>;
     /// @}
 
     /// @brief C++ named requirements: <i>Erasable</i>
@@ -72,9 +86,9 @@ namespace utils {
     concept erasable = requires(Allocator m, T* p) {
         std::allocator_traits<Allocator>::destroy(m, p);
     };
-    /// @tparam C: <i>AllocatorAwareContainer</i>
+    /// @copydoc emplace_constructible_into
     template <typename C>
-    concept erasable_from = erasable<typename C::value_type, typename C::allocator_type>;
+    concept erasable_from = erasable<typename C::value_type, detail::allocator_of_t<C>>;
     /// @}
 
     /// @brief Precondition of optional container requirements.
@@ -106,4 +120,14 @@ namespace utils {
             return static_cast<C::key_type>(key);
         }
     }
+
+    /// @brief The return type of containers which allow insertion of node handles.
+    ///
+    /// This corresponds to exposition-only template <i>insert-return-type</i> in the standard library.
+    template <typename It, typename NodeType>
+    struct insert_return_type {
+        It position;
+        bool inserted;
+        NodeType node;
+    };
 }

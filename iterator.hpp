@@ -3,6 +3,7 @@
 #include <concepts>
 #include <iterator>
 #include <utility>
+#include <type.hpp>
 
 /**
  * @file
@@ -20,7 +21,7 @@ namespace utils {
     /// @brief Main specialization.
     template <typename Iter>
     requires requires { typename std::iterator_traits<Iter>::iterator_category; }
-    struct iterator_category<Iter> { using std::iterator_traits<Iter>::iterator_category; };
+    struct iterator_category<Iter> { using type = std::iterator_traits<Iter>::iterator_category; };
     template <typename Iter>
     using iterator_category_t = iterator_category<Iter>::type;
     /// @}
@@ -71,8 +72,6 @@ namespace utils {
     using iterator_wrapper = std::conditional_t<std::is_pointer_v<Iter>, pointer_iterator<std::remove_pointer_t<Iter>>, Iter>;
 
     namespace detail {
-        template <typename T>
-        concept can_reference = requires { typename std::type_identity_t<T&>; };
         template <typename F, typename... Args>
         concept invoke_capturable = requires (F f, Args... args) {
             { f(std::forward<Args>(args)...) } -> can_reference;

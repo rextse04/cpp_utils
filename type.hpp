@@ -2,8 +2,9 @@
 #include <type_traits>
 #include <utility>
 #include <functional>
-#include "bitmask.hpp"
-#include "meta.hpp"
+#include <tuple>
+#include <bitmask.hpp>
+#include <meta.hpp>
 
 /**
  * @file
@@ -12,12 +13,17 @@
 
 namespace utils {
     /// @brief Bitmask enumeration representing type qualifiers (const and volatile).
+    /// @{
+
     enum class type_qualifiers {
         none = 0, ///< No qualifiers
         c = 0b1,  ///< Const qualifier
         v = 0b10  ///< Volatile qualifier
     };
-    UTILS_BITMASK(type_qualifiers);
+    /// @brief Bitmask operations are enabled on `utils::type_qualifiers`.
+    template <>
+    inline constexpr bool enable_bitmask<type_qualifiers> = true;
+    /// @}
     /// @defgroup utilsqualifiers_of utils::qualifiers_of
     /// @brief A [<i>ValueTrait</i>](Trait.html) that extracts the const and volatile qualifiers from a type.
     /// @remark Ignores reference and pointer decorations, extracting qualifiers from the underlying type.
@@ -80,6 +86,43 @@ namespace utils {
     constexpr bool is_equiv_v = is_equiv<T, U>::value;
     template <typename T, typename Ref>
     concept equiv_to = is_equiv_v<T, Ref>;
+    /// @}
+
+    namespace detail {
+        template <typename T, std::size_t Idx>
+        concept tuple_like_at = requires(std::tuple_element_t<Idx, T> u) {
+            { get<Idx>(std::declval<T&>()) } -> std::same_as<decltype(u)&>;
+            { get<Idx>(std::declval<const T&>())} -> std::same_as<const decltype(u)&>;
+            { get<Idx>(std::declval<T&&>()) } -> std::same_as<decltype(u)&&>;
+            { get<Idx>(std::declval<const T&&>())} -> std::same_as<const decltype(u)&&>;
+        };
+        template <typename, typename>
+        struct is_tuple_like_impl : std::false_type {};
+        template <typename T, std::size_t... Idxs>
+        struct is_tuple_like_impl<T, std::index_sequence<Idxs...>> : std::bool_constant<(tuple_like_at<T, Idxs> && ...)> {};
+        template <typename, typename = void>
+        struct is_tuple_like : std::false_type {};
+        template <typename T>
+        struct is_tuple_like<const T> : is_tuple_like<T> {};
+        template <typename T>
+        struct is_tuple_like<volatile T> : is_tuple_like<T> {};
+        template <typename T>
+        struct is_tuple_like<const volatile T> : is_tuple_like<T> {};
+        template <typename T>
+        struct is_tuple_like<T, std::void_t<std::make_index_sequence<std::tuple_size<T>::value>>> :
+            is_tuple_like_impl<T, std::make_index_sequence<std::tuple_size<T>::value>> {};
+    }
+    /// @defgroup utilsis_tuple_like utils::is_tuple_like
+    /// @brief Named requirement: [<i>StructuralTupleLike</i>](TupleLike.html).
+    /// @see utils::meta::is_tuple_like
+    /// @{
+
+    template <typename T>
+    struct is_tuple_like : detail::is_tuple_like<T> {};
+    template <typename T>
+    constexpr bool is_tuple_like_v = is_tuple_like<T>::value;
+    template <typename T>
+    concept tuple_like = is_tuple_like<T>::value;
     /// @}
 
     /// @defgroup utilsis_template_instance utils::is_template_instance
@@ -255,6 +298,24 @@ namespace utils {
     /// @brief C++ standard exposition-only concept: <i>can-reference</i>.
     template <typename T>
     concept can_reference = requires { typename std::type_identity_t<T&>; };
+    /// @brief Specifies that a pointer type can be formed over `T`.
+    template <typename T>
+    concept can_point_to = requires { typename std::type_identity_t<T*>; };
+
+    /// @brief Specifies that a <i>FunctionObject</i> models an operator in a mathematical structure.
+    /// @tparam Op: Functor type modeling a mathematical operator @f$\square@f$
+    /// @tparam R: A type modeling the output of @f$\square@f$
+    /// @tparam Args: Types modeling the inputs of @f$\square@f$
+    /// @note `R` and `Args` are sensitive to cv-qualification and value category.
+    template <typename Op, typename R, typename... Args>
+    concept operator_like = (
+        std::is_object_v<Op> && std::copyable<Op> &&
+        requires { { std::declval<const Op&>()(std::declval<Args>()...) } -> std::convertible_to<R>; });
+    /// @brief Specifies that a <i>FunctionObject</i> is copyable and satisfies <i>Compare</i>.
+    /// @tparam Op: Functor type
+    /// @tparam T: The domain of `Op`
+    template <typename Op, typename T>
+    concept copyable_compare = std::is_object_v<Op> && std::copyable<Op> && std::strict_weak_order<const Op&, const T&, const T&>;
 
     /// @brief A class that cannot be copied or moved.
     ///
@@ -315,7 +376,7 @@ namespace utils {
             return static_cast<Ref>(base_)(std::forward<Args>(args)...);
         }
     };
-    /// @defgroup trefctad utils::tref deduction guides
+    /// @defgroup trefctad Deduction Guides for utils::tref
     /// @{
 
     template <typename T>

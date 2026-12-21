@@ -12,9 +12,9 @@
 #include <cstddef>
 #include <ostream>
 #include <format>
-#include "operators.hpp"
-#include "type.hpp"
-#include "fsign.hpp"
+#include <operators.hpp>
+#include <type.hpp>
+#include <fsign.hpp>
 
 /**
  *  @file

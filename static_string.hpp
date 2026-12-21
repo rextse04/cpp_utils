@@ -3,10 +3,10 @@
 #include <stdexcept>
 #include <algorithm>
 #include <format>
-#include "type.hpp"
-#include "integer.hpp"
-#include "ranges.hpp"
-#include "swap.hpp"
+#include <type.hpp>
+#include <integer.hpp>
+#include <ranges.hpp>
+#include <swap.hpp>
 
 namespace utils {
     struct static_string_tag;

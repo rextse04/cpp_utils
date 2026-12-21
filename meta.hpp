@@ -53,6 +53,7 @@ namespace utils::meta {
     }
     /// @defgroup metais_tuple_like utils::is_tuple_like
     /// @brief Checks if a type, after stripping cv-qualification, is [<i>TupleLike</i>](TupleLike.html).
+    /// @see utils::is_tuple_like
     /// @see is_tuple
     /// @{
 
@@ -157,7 +158,7 @@ namespace utils::meta {
     template <tuple_like Tuple, typename T, template<typename, typename> typename PredTrait = std::is_same,
         std::ptrdiff_t Begin = 0, std::ptrdiff_t End = std::tuple_size_v<Tuple>>
     struct contained_in :
-            std::bool_constant<search<Tuple, T, PredTrait, Begin, End>::value != actual_index_v<Tuple, End>> {};
+        std::bool_constant<search<Tuple, T, PredTrait, Begin, End>::value != actual_index_v<Tuple, End>> {};
     template <tuple_like Tuple, typename T, template<typename, typename> typename PredTrait = std::is_same>
     constexpr bool contained_in_v = contained_in<Tuple, T, PredTrait>::value;
     template <tuple_like Tuple, typename T>

@@ -1,6 +1,6 @@
 #define BOOST_TEST_MODULE concurrency.hpp
-#include "common.hpp"
-#include "concurrency.hpp"
+#include <common.hpp>
+#include <concurrency.hpp>
 #include <string>
 #include <thread>
 #include <vector>

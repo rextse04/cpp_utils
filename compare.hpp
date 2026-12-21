@@ -1,6 +1,6 @@
 #pragma once
 #include <compare>
-#include "type.hpp"
+#include <type.hpp>
 
 /**
  * @file

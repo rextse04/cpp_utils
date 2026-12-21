@@ -5,8 +5,8 @@
 #include <optional>
 #include <variant>
 #include <chrono>
-#include "integer.hpp"
-#include "type.hpp"
+#include <integer.hpp>
+#include <type.hpp>
 
 /**
  * @file

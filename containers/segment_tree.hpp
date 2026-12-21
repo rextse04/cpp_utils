@@ -15,15 +15,17 @@
 #include <array>
 #include <limits>
 #include <numeric>
-#include "functional.hpp"
-#include "memory.hpp"
-#include "ranges.hpp"
-#include "iterator.hpp"
-#include "interval.hpp"
-#include "containers/type.hpp"
+#include <tuple>
+#include <containers/graph.hpp>
+#include <functional.hpp>
+#include <memory.hpp>
+#include <ranges.hpp>
+#include <iterator.hpp>
+#include <containers/interval.hpp>
+#include <containers/type.hpp>
 #include <type.hpp>
-#include "compare.hpp"
-#include "swap.hpp"
+#include <compare.hpp>
+#include <swap.hpp>
 
 /**
  * @file
@@ -38,9 +40,9 @@ namespace utils::detail {
         Base::size_type node_;
     public:
         constexpr segment_tree_reference(Base& base, Base::size_type idx) noexcept : base_(base), node_(idx) {}
-        constexpr const typename Base::key_type& key() const noexcept { return base_.keys()[node_]; }
-        constexpr const typename Base::mapped_type& value() const noexcept { return base_.nodes()[node_]; }
-        constexpr operator const typename Base::mapped_type&() const noexcept { return base_.nodes()[node_]; }
+        constexpr const typename Base::key_type& key() const noexcept { return *(base_.keys().begin() + node_); }
+        constexpr const typename Base::mapped_type& value() const noexcept { return *(base_.nodes().begin() + node_); }
+        constexpr operator const typename Base::mapped_type&() const noexcept { return *(base_.nodes().begin() + node_); }
         template <typename U>
         requires (std::is_assignable_v<typename Base::mapped_type&, U&&>)
         constexpr const segment_tree_reference& operator=(U&& mapped) const {
@@ -67,59 +69,9 @@ template <typename Base>
 struct std::tuple_size<utils::detail::segment_tree_reference<Base>> : std::integral_constant<std::size_t, 2> {};
 
 namespace utils {
-    namespace detail {
-        template <typename F, typename T, typename Multiplier>
-        concept multiplies_for = requires (const F& multiplies, const T& a, const Multiplier& m) {
-            { multiplies(a, m) } -> std::convertible_to<T>;
-        };
-    }
     /// @brief A disambiguation flag to declare that keys and mapped values given to the constructor
     /// conform to the internal layout of `segment_tree`.
     inline constexpr struct segment_tree_nodes_t {} segment_tree_nodes;
-    /// @brief Enumeration type representing the direction a `segment_tree_traverser_for` chooses to go,
-    /// from root to leaves.
-    enum class segment_tree_traverse_direction { stop, left, right, both };
-    /// @brief Specifies that `T` is a traverser for `segment_tree` `ST`.
-    ///
-    /// Given the following values:
-    /// | Value | Definition |
-    /// | ----- | ---------- |
-    /// | `traverser` | A traverser of type `T` |
-    /// | `st` | The segment tree (of type `ST`) `traverser` is traversing |
-    /// | `info` | A `segment_tree_node_info` describing the node `traverser` is at |
-    /// The following operations should be supported:
-    /// | Statement | Semantics |
-    /// | --------- | --------- |
-    /// | `traverser(st, info)` | Returns which child(ren) of the current node `traverser` should visit next. |
-    template <typename T, typename ST>
-    concept segment_tree_traverser_for = requires (T traverser, const ST& st, const typename ST::node_info& info) {
-        { traverser(st, info) } -> std::convertible_to<segment_tree_traverse_direction>;
-    };
-    /// @brief Specifies that `T` is a strategy for traversing `ST`.
-    ///
-    /// A traverser strategy produces a value at every node (in `st`) the traverser visits,
-    /// which is "joined" in a bottom-up manner to produce a final output from the traversal.
-    /// Suppose a traverser following `strategy` is currently at a node `v`. Define the following values:
-    /// | Value | Definition |
-    /// | ----- | ---------- |
-    /// | `st` | A const reference to the segment tree (of type `ST`) the traverser is traversing. |
-    /// | `info` | A pointer to a `segment_tree_node_info` describing the node `v`, or `nullptr` if `v` does not exist. |
-    /// | `L` | The value produced by the left child of `v`, or `nullptr` if not visited by `st`. |
-    /// | `R` | The value produced by the right child of `v`, or `nullptr` if not visited by `st `. |
-    /// The following operations are then executed in the order presented:
-    /// 1. If `strategy` does not stop at `v` and `strategy.prepare(st, *info)` is well-formed,
-    /// it is invoked with return value discarded.
-    /// 2. `L` and `R` are collected.
-    /// 3. `strategy(st, info, L, R)` is produced at @f$v@f$.
-    template <typename T, typename ST>
-    concept segment_tree_strategy_for = requires (
-        T strategy, const ST& st, const typename ST::node_info& info,
-        decltype(strategy(st, nullptr, nullptr, nullptr)) V, const decltype(V)& L, const decltype(V)& R) {
-        { strategy(st, &info, nullptr, nullptr) } -> std::same_as<decltype(V)>;
-        { strategy(st, &info, &L, nullptr) } -> std::same_as<decltype(V)>;
-        { strategy(st, &info, nullptr, &R) } -> std::same_as<decltype(V)>;
-        { strategy(st, &info, &L, &R) } -> std::same_as<decltype(V)>;
-    };
     /// @brief A key-immutable (multi-)associative container adaptor that supports linear-time construction and
     /// logarithmic-time search and aggregation.
     ///
@@ -143,9 +95,8 @@ namespace utils {
     /// and the sum operator is defined by `Sum`.
     ///
     /// `segment_tree` is only meaningful on mapped values in a monoid.
-    /// More specifically, given an object `sum` of type `Sum` and
-    /// `e` of type `Identity`, constructing the class is undefined unless
-    /// all following semantic requirements are met:
+    /// More specifically, given const objects `sum` of type `Sum` and
+    /// `e` of type `Identity`, constructing the class is undefined if following semantic requirements are not met:
     /// 1. Associativity: For (possibly cv-qualified) objects `a`,
     /// `b` and `c` of type `T`,
     /// `sum(sum(a,b),c)` and `sum(a,sum(b,c))` are equivalent.
@@ -172,34 +123,33 @@ namespace utils {
     /// In particular, invalidated update records still remain valid containers.
     ///
     /// <h3>Additional Type Requirements</h3>
+    /// `Compare`, `Sum` and `Identity` are required to be equality-preserving.
+    ///
     /// In any member function that accepts a `multiplies` argument,
-    /// it is undefined (unless ill-formed) to call to such function unless all the following hold true
-    /// for any (possibly cv-qualified) object `a` of type `T`:
+    /// it is undefined (unless ill-formed) to call such function unless all the following hold true
+    /// for any const reference `a` to an object of type `T`:
     /// 1. `multiplies(a,0)` is equivalent to `identity()()`.
     /// 2. For any non-zero `n` of `size_type`,
     /// `multiplies(a,n)` is equivalent to @f$\sum_{i=1}^n a@f$ (with respect to `sum()`).
     ///
+    /// @ctad{utilssegment_treectad}
     /// @tparam Key: Type of keys
     /// @tparam T: Type of mapped values
     /// @tparam Compare: Functor type for comparing keys that satisfies <i>Compare</i>
-    /// @tparam Sum: Functor type providing monoid operation on two mapped values
-    /// @tparam Identity: Functor type providing the identity in `T`
+    /// @tparam Sum: An `utils::operator_like` providing monoid operation on two mapped values
+    /// @tparam Identity: An `utils::operator_like` providing the identity in `T`
     /// @tparam KeyContainer, MappedContainer: Container types that satisfies <i>SequentialContainer</i>
     /// for storing keys and mapped values respectively.
     /// The iterators of such containers should model `std::random_access_iterator`.
     /// Invocations of their member functions `size` and `max_size` should not exit via an exception.
     template <
         typename Key, typename T,
-        std::copyable Compare = std::less<Key>,
-        std::copyable Sum = std::plus<T>,
-        std::copyable Identity = value_initialize<T>,
+        copyable_compare<Key> Compare = std::less<Key>,
+        operator_like<T, const T&, const T&> Sum = std::plus<T>,
+        operator_like<T> Identity = value_initialize<T>,
         typename KeyContainer = std::vector<Key>, typename MappedContainer = std::vector<T>>
-    requires (
-        std::strict_weak_order<Compare, const Key&, const Key&> &&
-        requires (const Sum sum, const T& mapped) { { sum(mapped, mapped) } -> std::convertible_to<T>; } &&
-        requires (const Identity identity) { { identity() } -> std::convertible_to<T>; })
     class segment_tree {
-        using enum segment_tree_traverse_direction;
+        using enum binary_tree_traverse_direction_type;
     public:
         using key_container_type = KeyContainer;
         using mapped_container_type = MappedContainer;
@@ -244,8 +194,11 @@ namespace utils {
         constexpr mapped_container_type& m_nodes() noexcept {
             return *std::launder(reinterpret_cast<mapped_container_type*>(nodes_));
         }
+        constexpr const key_compare& m_comp() const noexcept { return comp_; }
+        constexpr const mapped_sum& m_sum() const noexcept { return sum_; }
+        constexpr const mapped_identity& m_identity() const noexcept { return identity_; }
         constexpr void sort() {
-            ranges::sort(views::zip(m_keys(), m_nodes()), comp_, [](const auto& pair) -> const key_type& {
+            ranges::sort(views::zip(m_keys(), m_nodes()), m_comp(), [](const auto& pair) -> const key_type& {
                 return get<0>(pair);
             });
         }
@@ -255,11 +208,11 @@ namespace utils {
             while (level_offsets_[levels_] - level_offsets_[levels_ - 1] > 1) {
                 const size_type prev_end = nodes().size();
                 while (prev < prev_end - 1) {
-                    m_nodes().push_back(sum_(nodes()[prev], nodes()[prev + 1]));
+                    m_nodes().insert(m_nodes().end(), m_sum()(*(nodes().begin() + prev), *(nodes().begin() + prev + 1)));
                     prev += 2;
                 }
                 if (prev != prev_end) {
-                    m_nodes().push_back(sum_(nodes()[prev], identity_()));
+                    m_nodes().insert(m_nodes().end(), m_sum()(*(nodes().begin() + prev), m_identity()()));
                     ++prev;
                 }
                 level_offsets_[++levels_] = nodes().size();
@@ -273,9 +226,11 @@ namespace utils {
                 if constexpr (reservable_container<mapped_container_type>) m_nodes().reserve(size);
             }
             for (auto&& pair : pairs) {
-                auto&& v = static_cast<follow_t<decltype(pair), value_type&&>>(pair);
-                m_keys().push_back(std::move(v.first));
-                m_nodes().push_back(std::move(v.second));
+                value_type&& v = static_cast<
+                    std::conditional_t<std::is_convertible_v<decltype(pair), value_type&&>, value_type&&, value_type>
+                >(std::forward<decltype(pair)>(pair));
+                m_keys().insert(m_keys().end(), std::move(v.first));
+                m_nodes().insert(m_nodes().end(), std::move(v.second));
             }
             if constexpr (Sort) sort();
             build();
@@ -336,21 +291,21 @@ namespace utils {
         /// Such overloads only participate in overload resolution only if
         /// `std::uses_constructor_v<segment_tree, Allocator>` is `true`.
         ///
-        /// (1), (2): Default constructors. Constructs an empty container adaptor.\n
-        /// (3), (4): Copy constructors. Copy-constructs all underlying containers and functors.\n
-        /// (5), (6): Move constructors.
+        /// (1),(2): Default constructors. Constructs an empty container adaptor.\n
+        /// (3),(4): Copy constructors. Copy-constructs all underlying containers and functors.\n
+        /// (5),(6): Move constructors.
         /// Move-constructs all underlying containers and functors. `other` is left in a valid empty state.\n
-        /// (7), (8): Directly constructs the underlying containers using `keys` and `nodes`.
+        /// (7),(8): Directly constructs the underlying containers using `keys` and `nodes`.
         /// The behavior is undefined if they do not conform to the internal layout of `segment_tree`.\n
-        /// (9), (10), (11), (12): Constructs the underlying containers from `keys` and `mapped`,
+        /// (9),(10),(11),(12): Constructs the underlying containers from `keys` and `mapped`,
         /// sorts them if unsorted, and builds the segment tree.
         /// The behavior is undefined if `keys.size() != mapped.size()`.\n
-        /// (13), (14), (15), (16): Inserts key-mapped pairs from `pairs`, which should be a range of `value_type`,
+        /// (13),(14),(15),(16): Inserts key-mapped pairs from `pairs`, which should be a range of `value_type`,
         /// sorts them if unsorted, then builds the segment tree.\n
-        /// (17), (18), (19), (20): Inserts key-mapped pairs from [ `pairs_begin`, `pairs_end` ),
+        /// (17),(18),(19),(20): Inserts key-mapped pairs from [ `pairs_begin`, `pairs_end` ),
         /// which should be a valid range of `value_type`,
         /// sorts them if unsorted, then builds the segment tree.\n
-        /// (21), (22), (23), (24): Inserts key-value pairs from `pairs`, sorts them if unsorted, then builds the segment tree.
+        /// (21),(22),(23),(24): Inserts key-value pairs from `pairs`, sorts them if unsorted, then builds the segment tree.
         /// @{
 
         // (1)
@@ -518,7 +473,7 @@ namespace utils {
         requires (
             move_insertable_into<key_container_type> && move_insertable_into<mapped_container_type> &&
             std::swappable<key_type> && std::swappable<mapped_type>):
-            segment_tree(std::from_range, ranges::subrange(pairs_begin, pairs_end), comp, sum, identity, alloc) {}
+            segment_tree(std::from_range, ranges::subrange(std::move(pairs_begin), std::move(pairs_end)), comp, sum, identity, alloc) {}
         // (18)
         template <container_compatible_iterator<value_type> PairsIt, std::sentinel_for<PairsIt> PairsSent,
             container_allocator<segment_tree> Allocator>
@@ -536,7 +491,7 @@ namespace utils {
             const mapped_identity& identity = mapped_identity(),
             const Allocator& alloc = detail::void_allocator)
         requires (move_insertable_into<key_container_type> && move_insertable_into<mapped_container_type>) :
-            segment_tree(std::sorted_equivalent, std::from_range, ranges::subrange(pairs_begin, pairs_end),
+            segment_tree(std::sorted_equivalent, std::from_range, ranges::subrange(std::move(pairs_begin), std::move(pairs_end)),
                 comp, sum, identity, alloc) {}
         // (20)
         template <container_compatible_iterator<value_type> PairsIt, std::sentinel_for<PairsIt> PairsSent,
@@ -599,7 +554,7 @@ namespace utils {
         /// @brief Assignment operators.
         /// @{
 
-        /// Copy-assigns all underlying containers and functors.
+        /// @brief Copy-assigns all underlying containers and functors.
         constexpr segment_tree& operator=(const segment_tree& other)
         noexcept(
             std::is_nothrow_copy_constructible_v<key_container_type> &&
@@ -616,7 +571,9 @@ namespace utils {
             identity_ = other.identity_;
             return *this;
         }
-        /// Move-assigns all underlying containers and functors. `other` is left in a valid empty state.
+        /// @brief Move-assigns all underlying containers and functors.
+        ///
+        /// `other` is left in a valid empty state.
         constexpr segment_tree& operator=(segment_tree&& other)
         noexcept(
             std::is_nothrow_move_constructible_v<key_container_type> &&
@@ -634,8 +591,10 @@ namespace utils {
             other.fast_clear();
             return *this;
         }
-        /// Clears the underlying containers, inserts key-value pairs `pairs`,
-        /// sorts them if unsorted, then rebuilds the segment tree.
+        /// @brief Rebuilds the segment tree with key-value pairs from `pairs`.
+        ///
+        /// The underlying containers are first cleared before `pairs` are inserted into the container.
+        /// They are then sorted, and the segment tree is rebuilt.
         constexpr segment_tree& operator=(std::initializer_list<value_type> pairs)
         requires (std::swappable<key_type> && std::swappable<mapped_type>) {
             m_keys().clear();
@@ -649,15 +608,15 @@ namespace utils {
         constexpr size_type search(const auto& key) const {
             const auto& k = make_search_key<segment_tree>(key);
             if constexpr (LowerBound) {
-                return ranges::lower_bound(keys().begin(), keys().begin() + size(), k, comp_) - keys().begin();
+                return ranges::lower_bound(keys().begin(), keys().begin() + size(), k, m_comp()) - keys().begin();
             } else {
-                return ranges::upper_bound(keys().begin(), keys().begin() + size(), k, comp_) - keys().begin();
+                return ranges::upper_bound(keys().begin(), keys().begin() + size(), k, m_comp()) - keys().begin();
             }
         }
         template <bool Throw>
         constexpr size_type exact_search(const auto& key) const {
             const size_type found = search<true>(key);
-            if (found == size() || comp_(key, keys()[found]) || comp_(keys()[found], key)) {
+            if (found == size() || m_comp()(key, *(keys().begin() + found)) || m_comp()(*(keys().begin() + found), key)) {
                 if constexpr (Throw) throw std::out_of_range("key not found in segment_tree.");
                 else return size();
             }
@@ -676,9 +635,9 @@ namespace utils {
             return {*this, search<true>(key)};
         }
         constexpr const T& operator[](const searchable_in<segment_tree> auto& key) const {
-            return nodes()[search<true>(key)];
+            return *(nodes().begin() + search<true>(key));
         }
-        template <detail::multiplies_for<mapped_type, size_type> Mul = std::multiplies<>>
+        template <operator_like<T, const T&, size_type> Mul = std::multiplies<>>
         constexpr T operator[](const searchable_in<segment_tree> auto& key, update_type& update, const Mul& multiplies) const {
             const size_type node = search<true>(key);
             return do_traverse(
@@ -700,9 +659,9 @@ namespace utils {
             return {*this, exact_search<true>(key)};
         }
         constexpr const T& at(const searchable_in<segment_tree> auto& key) const {
-            return nodes()[exact_search<true>(key)];
+            return *(nodes().begin() + exact_search<true>(key));
         }
-        template <detail::multiplies_for<mapped_type, size_type> Mul = std::multiplies<>>
+        template <operator_like<T, const T&, size_type> Mul = std::multiplies<>>
         constexpr T at(const searchable_in<segment_tree> auto& key, update_type& update, const Mul& multiplies) const {
             const size_type node = exact_search<true>(key);
             return do_traverse(
@@ -731,12 +690,14 @@ namespace utils {
             explicit constexpr const_iterator_func(const segment_tree* base) noexcept : base_(base) {}
             constexpr const_iterator_func(iterator_func f) noexcept : base_(f.base_) {}
             const_reference operator()(size_type node) const noexcept {
-                return {base_->keys()[node], base_->nodes()[node]};
+                return {*(base_->keys().begin() + node), *(base_->nodes().begin() + node)};
             }
         };
         using iota_iterator = ranges::iterator_t<ranges::iota_view<size_type, size_type>>;
     public:
+        /// @brief An `std::random_access_iterator` and <i>ConstexprIterator</i> to `value_type`.
         using iterator = transform_iterator<iota_iterator, iterator_func>;
+        /// @brief An `std::random_access_iterator` and <i>ConstexprIterator</i> to `const value_type`.
         using const_iterator = transform_iterator<iota_iterator, const_iterator_func>;
         using reverse_iterator = std::reverse_iterator<iterator>;
         using const_reverse_iterator = std::reverse_iterator<const_iterator>;
@@ -749,7 +710,7 @@ namespace utils {
         /// @{
 
         constexpr auto begin(this auto&& self) noexcept { return self.iter(0); }
-        constexpr const_iterator cbegin() const noexcept { return iter(0); }
+        constexpr const_iterator cbegin() const noexcept { return begin(); }
         /// @}
         /// @defgroup segment_treeend utils::segment_tree::end, utils::segment_tree:cend
         /// @brief Return an iterator to one past the last key-value pair.
@@ -758,7 +719,7 @@ namespace utils {
         /// @{
 
         constexpr auto end(this auto&& self) noexcept { return self.iter(self.size()); }
-        constexpr const_iterator cend() const noexcept { return iter(size()); }
+        constexpr const_iterator cend() const noexcept { return end(); }
         /// @}
         /// @defgroup segment_treerbegin utils::segment_tree::rbegin, utils::segment_tree::crbegin
         /// @brief Return an iterator to the first element in the reverse range of key-value pairs in `*this`.
@@ -767,7 +728,7 @@ namespace utils {
         /// @{
 
         constexpr auto rbegin(this auto&& self) noexcept { return std::reverse_iterator(self.end()); }
-        constexpr const_reverse_iterator crbegin() const noexcept { return std::reverse_iterator(end()); }
+        constexpr const_reverse_iterator crbegin() const noexcept { return rbegin(); }
         /// @}
         /// @defgroup segment_treerend utils::segment_tree::rend, utils::segment_tree::crend
         /// @brief Return an iterator to one past the last element in the reverse range of key-value pairs in `*this`.
@@ -777,7 +738,7 @@ namespace utils {
         /// @{
 
         constexpr auto rend(this auto&& self) noexcept { return std::reverse_iterator(self.begin()); }
-        constexpr const_reverse_iterator crend() const noexcept { return std::reverse_iterator(end()); }
+        constexpr const_reverse_iterator crend() const noexcept { return rend(); }
         /// @}
         /// @brief Checks if the container is in an empty state.
         constexpr bool empty() const noexcept { return size() == 0; }
@@ -793,22 +754,24 @@ namespace utils {
                 keys().max_size(),
                 (nodes().max_size() - (std::numeric_limits<typename mapped_container_type::size_type>::digits - 1)) / 2);
         }
+        /// @brief Returns the height of the tree structure.
+        constexpr size_type height() const noexcept { return levels_; }
     private:
         template <typename U>
         constexpr void do_assign(size_type node, U&& mapped) {
-            m_nodes()[node] = std::forward<U>(mapped);
+            *(m_nodes().begin() + node) = std::forward<U>(mapped);
             for (int level = 1; level < levels_; ++level) {
                 const bool odd = node % 2;
                 const size_type prev = level_offsets_[level - 1] + node;
                 node /= 2;
                 const size_type current = level_offsets_[level] + node;
                 if (odd) {
-                    m_nodes()[current] = sum_(m_nodes()[prev], m_nodes()[prev - 1]);
+                    *(m_nodes().begin() + current) = m_sum()(*(nodes().begin() + prev), *(nodes().begin() + prev - 1));
                 } else {
                     if (prev + 1 == level_offsets_[level]) {
-                        m_nodes()[current] = sum_(m_nodes()[prev], identity_());
+                        *(m_nodes().begin() + current) = m_sum()(*(nodes().begin() + prev), m_identity()());
                     } else {
-                        m_nodes()[current] = sum_(m_nodes()[prev], m_nodes()[prev + 1]);
+                        *(m_nodes().begin() + current) = m_sum()(*(nodes().begin() + prev), *(nodes().begin() + prev + 1));
                     }
                 }
             }
@@ -860,7 +823,7 @@ namespace utils {
         constexpr auto equal_range(this auto&& self, const searchable_in<segment_tree> auto& key) {
             return std::pair(self.lower_bound(key), self.upper_bound(key));
         }
-    public:
+
         /// @brief Stores properties of the node the traverser is visiting.
         ///
         /// Let @f$v@f$ be the subject of the struct, and `left` and `right` be its children.
@@ -874,13 +837,18 @@ namespace utils {
         /// the sub-tree rooted at @f$v@f$ encompasses,
         /// and the sub-trees rooted at the left and right child of the current node encompass
         /// [ `begin`, `div_node` ) and [ `div_node`, `end` ), respectively.
+        ///
+        /// `node_info` is not available for non-existent nodes.
         struct node_info {
             int level, left_level, right_level;
             size_type level_idx, left_idx, right_idx, begin, end, div_node;
         };
+        using traverse_direction_type = binary_tree_traverse_direction_type;
+        static constexpr std::array<std::size_t, 1> possible_degrees{2};
     private:
-        constexpr auto do_traverse(this auto&& self, const auto& traverser, const auto& strategy,
-            int level, size_type level_idx, size_type begin, size_type end) {
+        template <typename TR, typename S, typename R = std::remove_cvref_t<S>::result_type>
+        constexpr R do_traverse(TR&& traverser, S&& strategy,
+            int level, size_type level_idx, size_type begin, size_type end) const {
             using enum interval_endpoint_type;
             node_info info;
             info.level = level;
@@ -893,28 +861,30 @@ namespace utils {
             info.right_level = std::bit_width(end - info.div_node - 1);
             info.right_idx = ((level_idx * 2 + 1) << (level - info.right_level)) >> 1;
             const node_info* info_ptr = std::addressof(info);
-            const segment_tree_traverse_direction dir = traverser(self, info);
-            if (dir == stop) return strategy(self, info_ptr, nullptr, nullptr);
-            if (level == 0) return strategy(self, nullptr, nullptr, nullptr);
-            if constexpr (requires { strategy.prepare(self, *info_ptr); }) strategy.prepare(self, *info_ptr);
+            const traverse_direction_type dir = traverser(*this, *info_ptr);
+            if (dir == stop) return strategy(*this, info_ptr, std::addressof(dir), nullptr, nullptr);
+            if (level == 0) {
+                info_ptr = nullptr;
+                return strategy(*this, info_ptr, nullptr, nullptr, nullptr);
+            }
+            if constexpr (requires { strategy.prepare(*this, *info_ptr, dir); }) strategy.prepare(*this, *info_ptr, dir);
             const auto collect_left = [&] {
-                return self.do_traverse(traverser, strategy, info.left_level, info.left_idx, info.begin, info.div_node);
+                return do_traverse(traverser, strategy, info.left_level, info.left_idx, info.begin, info.div_node);
             };
             const auto collect_right = [&] {
-                return self.do_traverse(traverser, strategy, info.right_level, info.right_idx, info.div_node, info.end);
+                return do_traverse(traverser, strategy, info.right_level, info.right_idx, info.div_node, info.end);
             };
             if (dir == left) {
-                const auto& left = collect_left();
-                return strategy(self, info_ptr, std::addressof(left), nullptr);
+                R left = collect_left();
+                return strategy(*this, info_ptr, std::addressof(dir), std::addressof(left), nullptr);
             }
             if (dir == right) {
-                const auto& right = collect_right();
-                return strategy(self, info_ptr, nullptr, std::addressof(right));
+                R right = collect_right();
+                return strategy(*this, info_ptr, std::addressof(dir), nullptr, std::addressof(right));
             }
             if (dir == both) {
-                const auto& left = collect_left();
-                const auto& right = collect_right();
-                return strategy(self, info_ptr, std::addressof(left), std::addressof(right));
+                R left = collect_left(), right = collect_right();
+                return strategy(*this, info_ptr, std::addressof(dir), std::addressof(left), std::addressof(right));
             }
             std::unreachable();
         }
@@ -922,24 +892,22 @@ namespace utils {
         struct key_traverser {
             interval<K1, K2> itv_;
 
-            constexpr auto operator()(const segment_tree& base, const node_info& info) const
-            -> segment_tree_traverse_direction {
+            constexpr traverse_direction_type operator()(const segment_tree& base, const node_info& info) const {
                 using enum interval_endpoint_type;
                 const interval<const Key&, const Key&> root_itv(
-                    {base.keys()[info.begin], closed}, {base.keys()[info.end - 1], closed});
-                if (itv_.superset_of(root_itv, base.comp_)) return stop;
-                const interval_endpoint<const Key&> div_right(base.keys()[info.div_node], open);
-                if (itv_.right.compare(div_right, true, base.comp_) <= 0) return left;
-                const interval_endpoint<const Key&> div_left(base.keys()[info.div_node], closed);
-                if (itv_.left.compare(div_left, false, base.comp_) <= 0) return right;
+                    {*(base.keys().begin() + info.begin), closed}, {*(base.keys().begin() + info.end - 1), closed});
+                if (itv_.superset_of(root_itv, base.m_comp())) return stop;
+                const interval_endpoint<const Key&> div_right(*(base.keys().begin() + info.div_node), open);
+                if (itv_.right.compare(div_right, true, base.m_comp()) <= 0) return left;
+                const interval_endpoint<const Key&> div_left(*(base.keys().begin() + info.div_node), closed);
+                if (itv_.left.compare(div_left, false, base.m_comp()) <= 0) return right;
                 return both;
             }
         };
         struct node_traverser {
             size_type begin_, end_;
 
-            constexpr auto operator()(const segment_tree&, const node_info& info) const noexcept
-            -> segment_tree_traverse_direction {
+            constexpr traverse_direction_type operator()(const segment_tree&, const node_info& info) const noexcept {
                 if (begin_ <= info.begin && end_ >= info.end) return stop;
                 if (end_ <= info.div_node) return left;
                 if (begin_ >= info.div_node) return right;
@@ -947,54 +915,58 @@ namespace utils {
             }
         };
         struct aggregate_strategy {
-            template <typename Info, typename L, typename R>
-            constexpr mapped_type operator()(const segment_tree& base, Info info, L left, R right) const noexcept {
+            using result_type = mapped_type;
+
+            template <typename D, typename L, typename R>
+            constexpr result_type operator()(const segment_tree& base, const node_info* info, D, L left, R right) const noexcept {
                 if constexpr (std::is_null_pointer_v<L> && std::is_null_pointer_v<R>) {
-                    if constexpr (std::is_null_pointer_v<Info>) return base.identity_();
-                    else return base.nodes()[base.level_offsets_[info->level] + info->level_idx];
+                    if constexpr (std::is_null_pointer_v<D>) return base.m_identity()();
+                    else return *(base.nodes().begin() + base.level_offsets_[info->level] + info->level_idx);
                 }
                 else if constexpr (std::is_null_pointer_v<R>) return *left;
                 else if constexpr (std::is_null_pointer_v<L>) return *right;
-                else return base.sum_(*left, *right);
+                else return base.m_sum()(*left, *right);
             }
         };
         template <typename Mul>
         struct aggregate_with_update_strategy {
+            using result_type = mapped_type;
         private:
             update_type& update_;
             const Mul& multiplies_;
         public:
             constexpr aggregate_with_update_strategy(update_type& update, const Mul& multiplies) noexcept :
                 update_(update), multiplies_(multiplies) {}
-            constexpr void prepare(const segment_tree& base, const node_info& info) const noexcept {
+            constexpr void prepare(const segment_tree& base, const node_info& info, traverse_direction_type) const noexcept {
                 const size_type node = base.level_offsets_[info.level] + info.level_idx,
                                 left = base.level_offsets_[info.left_level] + info.left_idx,
                                 right = base.level_offsets_[info.right_level] + info.right_idx;
-                mapped_type& lazy = update_[base.nodes().size() + node];
-                mapped_type& lazy_left = update_[base.nodes().size() + left];
-                mapped_type& lazy_right = update_[base.nodes().size() + right];
-                update_[left] = base.sum_(update_[left], multiplies_(lazy, 1 << info.left_level));
-                update_[right] = base.sum_(update_[right], multiplies_(lazy, 1 << info.right_level));
-                lazy_left = base.sum_(lazy_left, lazy);
-                lazy_right = base.sum_(lazy_right, lazy);
-                lazy = base.identity_();
+                mapped_type& lazy = *(update_.begin() + base.nodes().size() + node);
+                mapped_type& lazy_left = *(update_.begin() + base.nodes().size() + left);
+                mapped_type& lazy_right = *(update_.begin() + base.nodes().size() + right);
+                *(update_.begin() + left) = base.m_sum()(*(update_.begin() + left), multiplies_(lazy, 1 << info.left_level));
+                *(update_.begin() + right) = base.m_sum()(*(update_.begin() + right), multiplies_(lazy, 1 << info.right_level));
+                lazy_left = base.m_sum()(lazy_left, lazy);
+                lazy_right = base.m_sum()(lazy_right, lazy);
+                lazy = base.m_identity()();
             }
-            template <typename Info, typename L, typename R>
-            constexpr mapped_type operator()(const segment_tree& base, Info info, L left, R right) const noexcept {
+            template <typename D, typename L, typename R>
+            constexpr result_type operator()(const segment_tree& base, const node_info* info, D, L left, R right) const noexcept {
                 if constexpr (std::is_null_pointer_v<L> && std::is_null_pointer_v<R>) {
-                    if constexpr (std::is_null_pointer_v<Info>) return base.identity_();
+                    if constexpr (std::is_null_pointer_v<D>) return base.m_identity()();
                     else {
                         const size_type node = base.level_offsets_[info->level] + info->level_idx;
-                        return base.sum_(base.nodes()[node], update_[node]);
+                        return base.m_sum()(*(base.nodes().begin() + node), *(update_.begin() + node));
                     }
                 }
                 else if constexpr (std::is_null_pointer_v<L>) return *right;
                 else if constexpr (std::is_null_pointer_v<R>) return *left;
-                else return base.sum_(*left, *right);
+                else return base.m_sum()(*left, *right);
             }
         };
         template <typename Mul>
         struct update_strategy {
+            using result_type = int;
         private:
             update_type& update_;
             const mapped_type& diff_;
@@ -1002,30 +974,29 @@ namespace utils {
         public:
             constexpr update_strategy(update_type& update, const mapped_type& diff, const Mul& multiplies) noexcept :
                 update_(update), diff_(diff), multiplies_(multiplies) {}
-            template <typename Info, typename L, typename R>
-            constexpr int operator()(const segment_tree& base, Info info, L, R) const noexcept {
-                if constexpr (std::is_null_pointer_v<Info>) return 0;
-                else {
+            template <typename D, typename L, typename R>
+            constexpr result_type operator()(const segment_tree& base, const node_info* info, D, L, R) const noexcept {
+                if constexpr (!std::is_null_pointer_v<D>) {
                     const size_type node = base.level_offsets_[info->level] + info->level_idx;
                     if constexpr (std::is_null_pointer_v<L> && std::is_null_pointer_v<R>) {
-                        mapped_type& update = update_[node];
-                        mapped_type& lazy = update_[base.nodes().size() + node];
-                        update = base.sum_(update, multiplies_(diff_, 1 << info->level));
-                        lazy = base.sum_(lazy, diff_);
+                        mapped_type& update = *(update_.begin() + node);
+                        mapped_type& lazy = *(update_.begin() + base.nodes().size() + node);
+                        update = base.m_sum()(update, multiplies_(diff_, 1 << info->level));
+                        lazy = base.m_sum()(lazy, diff_);
                     } else {
                         const size_type left = base.level_offsets_[info->left_level] + info->left_idx,
                                         right = base.level_offsets_[info->right_level] + info->right_idx;
-                        update_[node] = base.sum_(update_[left], update_[right]);
+                        *(update_.begin() + node) = base.m_sum()(*(update_.cbegin() + left), *(update_.cbegin() + right));
                     }
-                    return 0;
                 }
+                return 0;
             }
         };
     public:
         /// @brief Returns an empty update record.
         constexpr update_type make_update() const
         requires (copy_insertable_into<mapped_container_type>) {
-            return update_type(nodes().size() * 2, identity_());
+            return update_type(nodes().size() * 2, m_identity()());
         }
         /// @defgroup segment_treemake_update utils::segment_tree::make_update
         /// @brief Applies a ranged update to an update record.
@@ -1038,7 +1009,7 @@ namespace utils {
         /// @{
 
         template <searchable_in<segment_tree> K1, searchable_in<segment_tree> K2,
-            detail::multiplies_for<mapped_type, size_type> Mul = std::multiplies<>>
+            operator_like<T, const T&, size_type> Mul = std::multiplies<>>
         constexpr void make_update(update_type& update,
             const interval<K1, K2>& key_itv, const mapped_type& diff, const Mul& multiplies = {}) const {
             const auto& k1 = make_search_key<segment_tree>(key_itv.left.value);
@@ -1046,7 +1017,7 @@ namespace utils {
             const interval<decltype(k1), decltype(k2)> k_itv({k1, key_itv.left.type}, {k2, key_itv.right.type});
             traverse(key_traverser(k_itv), update_strategy(update, diff, multiplies));
         }
-        template <detail::multiplies_for<mapped_type, size_type> Mul = std::multiplies<>>
+        template <operator_like<T, const T&, size_type> Mul = std::multiplies<>>
         constexpr void make_update(update_type& update,
             const_iterator begin, const_iterator end, const mapped_type& diff, const Mul& multiplies = {}) const {
             traverse(node_traverser(begin - begin(), end - begin()), update_strategy(update, diff, multiplies));
@@ -1054,12 +1025,13 @@ namespace utils {
         /// @}
         /// @brief Traverse the tree using `traverser`, and produce a value using `strategy`.
         ///
-        /// Check concepts `segment_tree_traverser_for` and `segment_tree_strategy_for`
-        /// for more details.
-        constexpr decltype(auto) traverse(
-            const segment_tree_traverser_for<segment_tree> auto& traverser,
-            const segment_tree_strategy_for<segment_tree> auto& strategy) const {
-            if (levels_ <= 0) return strategy(*this, nullptr, nullptr, nullptr);
+        /// The member function is provided to fulfill the [<i>Tree</i>](tree.html) requirement.
+        template <graph_traverser<segment_tree> TR, graph_strategy<segment_tree> S>
+        constexpr std::remove_cvref_t<S>::result_type traverse(TR&& traverser, S&& strategy) const {
+            if (levels_ <= 0) {
+                const node_info* info_ptr = nullptr;
+                return strategy(*this, info_ptr, nullptr, nullptr, nullptr);
+            }
             else return do_traverse(traverser, strategy, levels_ - 1, 0, 0, size());
         }
         /// @defgroup segment_treeaggregate utils::segment_tree::aggregate
@@ -1079,7 +1051,7 @@ namespace utils {
             return traverse(key_traverser(k_itv), aggregate_strategy());
         }
         template <searchable_in<segment_tree> K1, searchable_in<segment_tree> K2,
-            detail::multiplies_for<mapped_type, size_type> Mul = std::multiplies<>>
+            operator_like<T, const T&, size_type> Mul = std::multiplies<>>
         constexpr T aggregate(const interval<K1, K2>& key_itv, update_type& update, const Mul& multiplies = {}) const {
             const auto& k1 = make_search_key<segment_tree>(key_itv.left.value);
             const auto& k2 = make_search_key<segment_tree>(key_itv.right.value);
@@ -1089,7 +1061,7 @@ namespace utils {
         constexpr T aggregate(const_iterator begin, const_iterator end) const {
             return traverse(node_traverser(begin - this->begin(), end - this->begin()), aggregate_strategy());
         }
-        template <detail::multiplies_for<mapped_type, size_type> Mul = std::multiplies<>>
+        template <operator_like<T, const T&, size_type> Mul = std::multiplies<>>
         constexpr T aggregate(const_iterator begin, const_iterator end, update_type& update, const Mul& multiplies = {}) const {
             return traverse(
                 node_traverser(begin - this->begin(), end - this->begin()),
@@ -1102,15 +1074,15 @@ namespace utils {
         /// @{
 
         constexpr T total() const {
-            return empty() ? identity_() : nodes().back();
+            return empty() ? m_identity()() : *(nodes().end() - 1);
         }
         /// @warning The returned value is unspecified (but still valid) if
         /// `sum()` is not commutative on `mapped_type`.
-        template <detail::multiplies_for<mapped_type, size_type> Mul = std::multiplies<>>
+        template <operator_like<T, const T&, size_type> Mul = std::multiplies<>>
         constexpr T total(const update_type& update, const Mul& multiplies = {}) const {
-            return empty() ? identity_() : sum_(
-                sum_(nodes().back(),  update[nodes().size() - 1]),
-                multiplies(update.back(), size()));
+            return empty() ? m_identity()() : m_sum()(
+                m_sum()(*(nodes().end() - 1),  *(update.begin() + nodes().size() - 1)),
+                multiplies(*(update.end() - 1), size()));
         }
         /// @}
         /// @brief Equality comparison function.
@@ -1179,6 +1151,9 @@ namespace utils {
             using MappedContainer = std::vector<T, typename Traits::template rebind_alloc<T>>;
         };
     }
+    /// @defgroup utilssegment_treectad Deduction Guides for utils::segment_tree
+    /// @{
+
     template <typename Pairs, typename Allocator = std::allocator<int>,
         typename STT = detail::segment_tree_traits<ranges::iterator_t<Pairs>, Allocator>,
         typename Compare = STT::Compare, typename Sum = STT::Sum, typename Identity = STT::Identity>
@@ -1249,8 +1224,14 @@ namespace utils {
     segment_tree(std::sorted_equivalent_t, std::initializer_list<std::pair<Key, T>>, Allocator)
     -> segment_tree<typename STT::Key, typename STT::T,
         typename STT::Compare, typename STT::Sum, typename STT::Identity, typename STT::KeyContainer, typename STT::MappedContainer>;
+    /// @}
 }
+/// @defgroup utilssegment_treehelper Helper Classes for utils::segment_tree
+/// @{
+
+/// @brief `utils::segment_tree` supports <i>uses-allocator construction</i>.
 template <typename Alloc, typename... Args>
 struct std::uses_allocator<utils::segment_tree<Args...>, Alloc> : std::conjunction<
     std::uses_allocator<typename utils::segment_tree<Args...>::key_container_type, Alloc>,
     std::uses_allocator<typename utils::segment_tree<Args...>::mapped_container_type, Alloc>> {};
+/// @}

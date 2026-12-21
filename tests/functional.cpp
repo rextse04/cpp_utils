@@ -1,7 +1,7 @@
 #define BOOST_TEST_MODULE functional.hpp
-#include "common.hpp"
-#include "functional.hpp"
-#include "meta.hpp"
+#include <common.hpp>
+#include <functional.hpp>
+#include <meta.hpp>
 #include <string>
 #include <string_view>
 #include <functional>

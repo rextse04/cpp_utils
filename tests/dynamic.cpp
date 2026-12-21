@@ -1,6 +1,6 @@
 #define BOOST_TEST_MODULE dynamic.hpp
-#include "common.hpp"
-#include "dynamic.hpp"
+#include <common.hpp>
+#include <dynamic.hpp>
 #include <string>
 #include <cmath>
 #include <thread>

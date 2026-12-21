@@ -1,6 +1,6 @@
 #define BOOST_TEST_MODULE integer.cpp
-#include "common.hpp"
-#include "integer.hpp"
+#include <common.hpp>
+#include <integer.hpp>
 #include <sstream>
 #include <format>
 #include <type_traits>

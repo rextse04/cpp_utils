@@ -2,9 +2,9 @@
 #include <cstddef>
 #include <memory_resource>
 #include <memory>
-#include "atomic.hpp"
-#include "allocator_base.hpp"
-#include "memory.hpp"
+#include <atomic.hpp>
+#include <allocators/allocator_base.hpp>
+#include <memory.hpp>
 
 /**
  * @file

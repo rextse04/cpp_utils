@@ -11,7 +11,7 @@ A type `T` satisfies <i>TupleLike</i> if it fulfills the following requirements:
 
 Furthermore, `T` satisfies <i>StructuralTupleLike</i> if it also fulfills the following requirements:
 3. Let `t` be an object of `T`, and `tr` be a reference (of any category) to `t`.
-Denote the cv-qualification and reference category of `tr` by `Q` and `R` respectively.
+Denote the const-qualification and reference category of `tr` by `Q` and `R` respectively.
 Then for @f$I\in\{0,...,V-1\}@f$, if `std::tuple_element<I, T>::type` is `U`,
 `get<I>(tr)` returns a reference `r` of `Q U R` (after reference collapsing), where `get` is discovered through ADL.
 Additionally, if `U` is an object type, `r` must refer to a subobject of `t`.

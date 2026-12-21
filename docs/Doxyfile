@@ -292,6 +292,7 @@ TAB_SIZE               = 4
 
 ALIASES                = "group{1}=@defgroup \1 utils::\1" \
                          "ctad{1}=<h3>@ref \1 \"Deduction Guides\"</h3>"
+                         "helper{1}=<h3>@ref \1 \"Helper Classes\"</h3>"
 
 # Set the OPTIMIZE_OUTPUT_FOR_C tag to YES if your project consists of C sources
 # only. Doxygen will then generate output that is more tailored for C. For

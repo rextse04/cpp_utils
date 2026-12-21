@@ -4,13 +4,13 @@
 #include <cstddef>
 #include <atomic>
 #include <functional>
-#include "functional.hpp"
-#include "type.hpp"
-#include "meta.hpp"
-#include "self.hpp"
-#include "integer.hpp"
-#include "swap.hpp"
-#include "memory.hpp"
+#include <functional.hpp>
+#include <type.hpp>
+#include <meta.hpp>
+#include <self.hpp>
+#include <integer.hpp>
+#include <swap.hpp>
+#include <memory.hpp>
 
 /**
  * @file
@@ -706,9 +706,10 @@ namespace utils {
         constexpr void swap(dptr& other)
         noexcept (std::is_nothrow_swappable_v<deleter_type>)
         requires (std::is_swappable_v<deleter_type>) {
-            std::swap(ptr_, other.ptr_);
-            std::swap(ivtables_, other.ivtables_);
-            std::swap(deleter_, other.deleter_);
+            using std::swap;
+            swap(ptr_, other.ptr_);
+            swap(ivtables_, other.ivtables_);
+            swap(deleter_, other.deleter_);
         }
         /// @brief Destroy the underlying object (but does not call deleter on `ptr_`).
         ///
@@ -1007,8 +1008,9 @@ namespace utils {
             control_ = nullptr;
         }
         constexpr void swap(weak_dptr& other) noexcept {
-            std::swap(dptr_, other.dptr_);
-            std::swap(control_, other.control_);
+            using std::swap;
+            swap(dptr_, other.dptr_);
+            swap(control_, other.control_);
         }
         template <typename... Vs>
         requires (std::is_constructible_v<dptr<Vs...>, dptr<Is...>>)
