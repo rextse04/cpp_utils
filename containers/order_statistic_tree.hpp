@@ -401,13 +401,15 @@ namespace utils {
             node::pointer nd, follow_t<Self, typename node::pointer&> root) {
             node_info info = std::addressof(nd);
             const node_info* const info_ptr = std::addressof(info);
-            if (*info == root) return nd_result;
+            if (nd == root) return nd_result;
+            typename node::pointer parent;
             while (true) {
-                if ((*info)->parent == root) {
+                parent = (*info)->parent;
+                if (parent == root) {
                     info = std::addressof(root);
                     return strategy(self, info_ptr, nullptr, nullptr, std::addressof(nd_result));
                 } else {
-                    info = std::addressof(nd->parent->parent->right);
+                    info = std::addressof(parent->parent->right);
                     nd_result = strategy(self, info_ptr, nullptr, nullptr, std::addressof(nd_result));
                 }
             }
@@ -1208,6 +1210,7 @@ namespace utils {
             typename node::allocator_type node_alloc(alloc_);
             typename node::pointer inserted = node::allocator_traits::allocate(node_alloc, 1,
                 std::is_null_pointer_v<H> ? end_ : hint);
+            // TODO: node not initialized
             do_insert(inserted);
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
             return iterator(inserted);
