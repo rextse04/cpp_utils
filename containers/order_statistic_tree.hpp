@@ -1504,12 +1504,14 @@ namespace utils {
                 extracted = end_->left;
                 end_->left = nullptr;
                 end_->left_size = 0;
+                end_->balance = 0;
             } else {
                 extracted = end_->parent;
                 *end_ = *extracted;
                 end_->right = nullptr;
                 end_->balance -= 1;
                 end_->parent->right = end_;
+                if (end_->left) end_->left->parent = end_;
             }
             do_traverse_right_spine(extract_strategy(), -1, end_, root_);
             return extracted;
