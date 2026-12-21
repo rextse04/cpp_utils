@@ -21,10 +21,14 @@
 #include <swap.hpp>
 
 namespace utils {
+    namespace detail::test {
+        struct order_statistic_tree;
+    }
     template <typename T, typename Allocator = std::allocator<T>>
     requires (erasable<T, Allocator> && simple_allocator<Allocator>)
     class order_statistic_tree {
         using enum binary_tree_traverse_direction_type;
+        friend detail::test::order_statistic_tree;
     public:
         using size_type = std::size_t;
         using difference_type = std::ptrdiff_t;
@@ -1504,20 +1508,27 @@ namespace utils {
     private:
         constexpr node::pointer do_extract() noexcept {
             typename node::pointer extracted;
+            difference_type dh;
             if (end_->left) {
                 extracted = end_->left;
                 end_->left = nullptr;
                 end_->left_size = 0;
                 end_->balance = 0;
+                dh = -1;
             } else {
                 extracted = end_->parent;
                 *end_ = *extracted;
                 end_->right = nullptr;
                 end_->balance -= 1;
                 end_->parent->right = end_;
-                if (end_->left) end_->left->parent = end_;
+                if (end_->left) {
+                    end_->left->parent = end_;
+                    dh = 0;
+                } else {
+                    dh = -1;
+                }
             }
-            do_traverse_right_spine(extract_strategy(), -1, end_, root_);
+            do_traverse_right_spine(extract_strategy(), dh, end_, root_);
             return extracted;
         }
         constexpr extract_traverser_base do_extract(size_type rank) noexcept {
