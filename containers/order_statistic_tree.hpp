@@ -562,7 +562,7 @@ namespace utils {
                 const typename node::pointer nd = *info;
                 if (nd->left) return left;
                 if constexpr (MakeNode) {
-                    this->inserted = Hint ? base.make_node(*nd, this->hint) : base.make_node(*nd);
+                    this->inserted = Hint ? base.make_node(nd, this->hint) : base.make_node(nd);
                 }
                 nd->left = this->inserted;
                 nd->left_size = 1;
@@ -589,7 +589,7 @@ namespace utils {
 
             constexpr void record(node::pointer* replaced) noexcept {
                 this->replaced = replaced;
-                this->extracted = *extracted;
+                this->extracted = *replaced;
             }
         };
         struct extract_traverser : extract_traverser_base {
@@ -892,6 +892,7 @@ namespace utils {
                 build_from_range(std::forward<R>(values));
             root_ = root;
             end_ = max->right = make_node(max);
+            max->balance += 1;
             do_traverse_right_spine(insert_strategy(), !max->left, max, root_);
         }
         // (6)
@@ -1298,7 +1299,7 @@ namespace utils {
         template <typename... Args>
         requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
         constexpr T& emplace_front(Args&&... args) {
-            insert_front_traverser<false, false> tr;
+            insert_front_traverser<true, false> tr;
             do_traverse(tr, insert_strategy(), root_);
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(tr.inserted->value), std::forward<Args>(args)...);
             return tr.inserted->get_value();
@@ -1585,7 +1586,7 @@ namespace utils {
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
         constexpr void pop_front() {
-            extract_traverser tr;
+            extract_front_traverser tr;
             do_traverse(tr, extract_strategy(), root_);
             destroy_node(tr.extracted);
         }
