@@ -23,7 +23,7 @@ namespace utils::detail::test {
             do_build_report(t, report, nd->left);
             do_build_report(t, report, nd->right);
             node_info info;
-            info.rank = -1;
+            info.rank = 0;
             info.left_size = report[nd->left].size;
             info.right_size = report[nd->right].size;
             info.size = info.left_size + info.right_size + 1;
@@ -38,9 +38,11 @@ namespace utils::detail::test {
             for (auto& [nd, info] : report) {
                 if (!nd) continue;
                 const auto parent_info_it = report.find(nd->parent);
-                if (parent_info_it == report.end()) continue;
-                const node_info& parent_info = parent_info_it->second;
-                info.rank = parent_info.size - parent_info.right_size + info.left_size;
+                if (parent_info_it != report.end()) {
+                    const node_info& parent_info = parent_info_it->second;
+                    info.rank = parent_info.size - parent_info.right_size;
+                }
+                info.rank += info.left_size;
             }
             return report;
         }
@@ -52,6 +54,8 @@ namespace utils::detail::test {
                 BOOST_TEST_CONTEXT("rank = " << info.rank) {
                     BOOST_CHECK_EQUAL(nd->left_size, info.left_size);
                     BOOST_CHECK_EQUAL(nd->balance, static_cast<std::ptrdiff_t>(info.right_height - info.left_height));
+                    if (nd->left) BOOST_CHECK_EQUAL(nd->left->parent, nd);
+                    if (nd->right) BOOST_CHECK_EQUAL(nd->right->parent, nd);
                 }
             }
         }
@@ -146,5 +150,6 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     const OST u{"one", "six", "seven", "eight", "nine"};
     t = u;
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, u);
     t.insert(values.begin() + 2, values.begin() + 6);
 }

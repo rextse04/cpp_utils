@@ -775,6 +775,7 @@ namespace utils {
             const auto [r, max] =
                 build_from_other(root->right, cast, m);
             *m = *root;
+            m->parent = parent;
             m->left = l;
             m->right = r;
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(m->value), cast(root->get_value()));
@@ -799,7 +800,7 @@ namespace utils {
                 do_clear(root_);
                 root_ = root;
                 max->right = end_; end_->parent = max;
-                other.end_->parent->right = end_;
+                other.end_->parent->right = other.end_;
             }
         }
         constexpr node::pointer do_find(size_type rank) const noexcept {
@@ -1725,9 +1726,7 @@ namespace utils {
         constexpr void merge(order_statistic_tree& other) noexcept {
             using std::swap;
             extract_end();
-            const auto [root, dh] =
-                do_join(end_, root_, other.root_, other.height() - height());
-            root_ = root;
+            std::tie(root_, std::ignore) = do_join(end_, root_, other.root_, other.height() - height());
             do_extract(end_);
             swap(end_, other.end_);
             other.root_ = other.end_;
