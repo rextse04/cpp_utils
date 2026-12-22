@@ -330,9 +330,12 @@ namespace utils {
         }
         // child must be the only child of nd or nullptr
         static constexpr void replace_node(node::pointer* og, node::pointer* nd, node::pointer child) noexcept {
-            **nd = **og;
+            const typename node::pointer extracted = *og;
             *og = *nd;
             replace_node(nd, child);
+            **og = *extracted;
+            if ((*og)->left) (*og)->left->parent = *og;
+            if ((*og)->right) (*og)->right->parent = *og;
         }
         constexpr auto ptr_to(this auto&& self, node::pointer nd, traverse_direction_type& dir) noexcept {
             if (nd == self.root_) return std::addressof(self.root_);
@@ -664,9 +667,9 @@ namespace utils {
         struct rebalance_strategy {
             using result_type = difference_type;
 
-            static constexpr void prepare(const order_statistic_tree&, node_info info, traverse_direction_type dir) noexcept {
+            /* static constexpr void prepare(const order_statistic_tree&, node_info info, traverse_direction_type dir) noexcept {
                 if (dir == left) (*info)->left_size += Delta;
-            }
+            }*/
             template <typename D, typename L, typename R>
             static constexpr result_type operator()(const order_statistic_tree&, const node_info* info, D, L left, R right) noexcept {
                 typename node::pointer& nd = *const_cast<node::pointer*>(*info);
@@ -674,6 +677,7 @@ namespace utils {
                     if constexpr (Delta > 0) return nd->balance == 0 ? 0 : Delta;
                     else return Delta;
                 } else if constexpr (std::is_null_pointer_v<R>) {
+                    nd->left_size += Delta;
                     const difference_type dh = Delta == 1
                         ? (nd->balance <= 0 ? *left : 0)
                         : (nd->balance < 0 ? *left : 0);
@@ -1797,7 +1801,8 @@ namespace utils {
         /// (1) is provided to fulfill the [<i>Tree</i>](tree.html) requirement.
         /// For (2), let @f$T@f$ be the traversal graph induced by `traverser` starting at `pos`,
         /// and @f$P@f$ be the (unique) path from the root to `pos`.
-        /// The returned value is then recursively produced by `strategy` on the reverse of @f$T\cup P@f$.
+        /// The returned value is then recursively produced by `strategy` on the reverse of @f$T\cup P@f$,
+        /// except that `strategy.prepare`, if available, is not called on @f$P@f$.
         /// In particular, the output of (1) is equivalent to that of
         /// `traverse(std::forward<TR>(traverser), std::forward<S>(strategy), root)`.
         ///
