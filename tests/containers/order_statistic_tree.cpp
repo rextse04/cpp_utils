@@ -49,8 +49,10 @@ namespace utils::detail::test {
             BOOST_CHECK(report.contains(t.end_));
             for (const auto& [nd, info] : report) {
                 if (!nd) continue;
-                BOOST_CHECK(nd->left_size == info.left_size);
-                BOOST_CHECK(nd->balance == info.right_height - info.left_height);
+                BOOST_TEST_CONTEXT("rank = " << info.rank) {
+                    BOOST_CHECK_EQUAL(nd->left_size, info.left_size);
+                    BOOST_CHECK_EQUAL(nd->balance, static_cast<std::ptrdiff_t>(info.right_height - info.left_height));
+                }
             }
         }
     };
@@ -143,5 +145,6 @@ BOOST_AUTO_TEST_CASE(basic_test) {
 
     const OST u{"one", "six", "seven", "eight", "nine"};
     t = u;
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
     t.insert(values.begin() + 2, values.begin() + 6);
 }

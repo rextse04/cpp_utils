@@ -197,7 +197,7 @@ namespace utils {
         struct is_transition : std::bool_constant<
             requires {
                 { std::declval<TS&>()(std::declval<TRC&>(),
-                    std::declval<const G&>, std::declval<const typename G::node_info&>(),
+                    std::declval<const G&>(), std::declval<const typename G::node_info&>(),
                     std::declval<const typename G::traverse_direction_type&>()) }
                 -> std::same_as<typename G::traverse_direction_type>;
             }
@@ -248,9 +248,11 @@ namespace utils {
                 using F = G::traverse_direction_type(graph_traverser_composition&, const G&, const typename G::node_info&);
                 std::array<F*, std::tuple_size_v<TRS>> out;
                 [&out]<std::size_t State = 0>(this auto&& self) {
-                    out[State] = &transition<State, G>::run;
-                    if (State != std::tuple_size_v<TRS>) self.template operator()<State + 1>();
-                };
+                    if constexpr (State < std::tuple_size_v<TSS>) {
+                        out[State] = &transition<State, G>::run;
+                        if (State != std::tuple_size_v<TRS>) self.template operator()<State + 1>();
+                    }
+                }();
                 return out;
             }();
         };
@@ -365,8 +367,8 @@ namespace utils {
     /// and does not change the current state.
     struct identity_transition {
         /// @brief The function call operator simply returns the given direction.
-        template <typename G>
-        static constexpr auto operator()(const G&, const G::node_info&, const G::traverse_direction_type& dir)
-        -> G::traverse_direction_type { return dir; }
+        template <typename TRS, typename TSS, typename G>
+        static constexpr G::traverse_direction_type operator()(graph_traverser_composition<TRS, TSS>&,
+            const G&, const G::node_info&, const G::traverse_direction_type& dir) { return dir; }
     };
 }

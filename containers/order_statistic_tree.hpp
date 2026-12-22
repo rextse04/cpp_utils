@@ -335,16 +335,14 @@ namespace utils {
             replace_node(nd, child);
         }
         constexpr auto ptr_to(this auto&& self, node::pointer nd, traverse_direction_type& dir) noexcept {
-            if (nd->parent) {
-                if (nd->parent->left == nd) {
-                    dir = left;
-                    return std::addressof(nd->parent->left);
-                } else {
-                    dir = right;
-                    return std::addressof(nd->parent->right);
-                }
+            if (nd == self.root_) return std::addressof(self.root_);
+            if (nd->parent->left == nd) {
+                dir = left;
+                return std::addressof(nd->parent->left);
+            } else {
+                dir = right;
+                return std::addressof(nd->parent->right);
             }
-            return std::addressof(self.root_);
         }
         static constexpr node::pointer* ptr_to_right_spine(node::pointer nd, node::pointer& root) noexcept {
             return nd == root ? std::addressof(root) : std::addressof(nd->parent->right);
@@ -382,7 +380,7 @@ namespace utils {
             auto info = self.ptr_to(nd, parent_dir);
             const node_info* const info_ptr = std::addressof(info);
             R result = self.template do_traverse<Safe>(traverser, strategy, *info);
-            while (*info == self.root_) {
+            while (*info != self.root_) {
                 const traverse_direction_type dir = parent_dir;
                 info = self.ptr_to((*info)->parent, parent_dir);
                 switch (dir) {
@@ -403,9 +401,9 @@ namespace utils {
         template <typename Self, typename S, typename R = std::remove_cvref_t<S>::result_type>
         constexpr R do_traverse_right_spine(this Self&& self, S&& strategy, std::type_identity_t<R> nd_result,
             node::pointer nd, follow_t<Self, typename node::pointer&> root) {
+            if (nd == root) return nd_result;
             node_info info = std::addressof(nd);
             const node_info* const info_ptr = std::addressof(info);
-            if (nd == root) return nd_result;
             typename node::pointer parent;
             while (true) {
                 parent = (*info)->parent;
@@ -640,12 +638,13 @@ namespace utils {
             }
         };
         struct height_strategy {
-            using result_type = std::size_t;
+            using result_type = size_type;
 
             template <typename D, typename L, typename R>
             static constexpr result_type operator()(const order_statistic_tree&, const node_info*, D, L left, R right) noexcept {
-                return !std::is_null_pointer_v<D> +
-                    (std::is_null_pointer_v<L> ? 0 : *left) + (std::is_null_pointer_v<R> ? 0 : *right);
+                return !std::is_null_pointer_v<D> + std::max(
+                    std::is_null_pointer_v<L> ? 0 : *static_cast<result_type*>(left),
+                    std::is_null_pointer_v<R> ? 0 : *static_cast<result_type*>(right));
             }
         };
         struct find_strategy {
@@ -768,21 +767,40 @@ namespace utils {
             return {root, max};
         }
         constexpr std::pair<typename node::pointer, typename node::pointer> build_from_other(
-            node::pointer root, node::pointer end, auto&& asg_fn) {
-            if (!root) return {nullptr, nullptr};
-            const typename node::pointer m = make_node(nullptr);
-            if (root != end) {
-                typename node::allocator_type node_alloc(alloc_);
-                node::allocator_traits::construct(node_alloc, reinterpret_cast<T*>(m->value), asg_fn(root->get_value()));
-            }
-            const auto [l, _] = build_from_other(root->left, end);
-            const auto [r, max] = build_from_other(root->right, end);
-            m->left = l; l->parent = m;
-            m->right = r; r->parent = m;
+            node::const_pointer root, auto&& cast, node::pointer parent = nullptr) {
+            if (!root) return {nullptr, parent};
+            const typename node::pointer m = make_node(parent);
+            const auto [l, _] =
+                build_from_other(root->left, cast, m);
+            const auto [r, max] =
+                build_from_other(root->right, cast, m);
+            *m = *root;
+            m->left = l;
+            m->right = r;
+            allocator_traits::construct(alloc_, reinterpret_cast<T*>(m->value), cast(root->get_value()));
             return {m, max};
         }
-        constexpr auto build_from_other(node::pointer root, node::pointer end) {
-            return build_from_other(root, end, cast<const T&>());
+        template <typename Cast>
+        constexpr void do_assign(const order_statistic_tree& other, Cast&& cast) {
+            if (other.root_ == other.end_) {
+                detach_sentinel();
+                if (other.end_->left) {
+                    const typename node::pointer left = make_node(end_);
+                    allocator_traits::construct(alloc_, reinterpret_cast<T*>(left), cast(other.end_->left->get_value()));
+                    end_->left = left;
+                }
+                do_clear(root_);
+                root_ = end_;
+            } else {
+                other.end_->parent->right = other.end_->left;
+                const auto [root, max] =
+                    build_from_other(other.root_, std::forward<Cast>(cast));
+                detach_sentinel();
+                do_clear(root_);
+                root_ = root;
+                max->right = end_; end_->parent = max;
+                other.end_->parent->right = end_;
+            }
         }
         constexpr node::pointer do_find(size_type rank) const noexcept {
             return do_traverse<true>(rank_traverser(rank), find_strategy(), root_);
@@ -911,10 +929,16 @@ namespace utils {
         // (7)
         constexpr order_statistic_tree(const order_statistic_tree& other, const Allocator& alloc)
         requires (copy_insertable_into<order_statistic_tree>) : alloc_(alloc) {
-            const auto [root, end] =
-                build_from_other(other.root_, other.end_);
-            root_ = root;
-            end_ = end;
+            if (other.root_ == other.end_) {
+                root_ = end_ = make_node(nullptr);
+            } else {
+                other.end_->parent->right = other.end_->left;
+                const auto [root, max] =
+                    build_from_other(other.root_, cast<const T&>());
+                root_ = root;
+                end_ = max->right = make_node(max);
+                other.end_->parent->right = end_;
+            }
         }
         // (8)
         constexpr order_statistic_tree(order_statistic_tree&& other) :
@@ -960,11 +984,7 @@ namespace utils {
         requires (copy_insertable_into<order_statistic_tree>) {
             Allocator old_alloc(alloc_);
             if (allocator_traits::propagate_on_container_copy_assignment::value) alloc_ = other.alloc_;
-            const auto [root, end] =
-                build_from_other(other.root_, other.end_);
-            do_destroy(old_alloc);
-            root_ = root;
-            end_ = end;
+            do_assign(other, cast<const T&>());
             return *this;
         }
         /// @brief The move assignment operator replaces the contents with those of `other` using move semantics.
@@ -1163,7 +1183,7 @@ namespace utils {
         ///
         /// <h3>Time Complexity</h3>
         /// Constant.
-        constexpr bool empty() const noexcept { return root_ == end_; }
+        constexpr bool empty() const noexcept { return root_ == end_ && !root_->left; }
     private:
         constexpr size_type do_size(node::pointer nd) const noexcept {
             return do_traverse<true>(max_traverser(), size_strategy(), std::as_const(nd)) - 1;
