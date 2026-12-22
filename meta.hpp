@@ -307,7 +307,7 @@ namespace utils::meta {
     /// @brief A [<i>TypeTrait</i>](Trait.html) that applies a `Trait` template to
     /// corresponding elements across one or more tuple-like types.
     ///
-    /// This creates a new `std::tuple` where each element is the result of applying `Trait`
+    /// This creates a new `std::tuple` where each element is the `infer`red result of applying `Trait`
     /// to the corresponding elements from the input tuples.
     /// @{
     template <template<typename...> typename Trait, tuple_like Tuple, tuple_like... Tuples>

@@ -334,7 +334,7 @@ namespace utils {
             *og = *nd;
             replace_node(nd, child);
         }
-        constexpr node_info ptr_to(node::pointer nd, traverse_direction_type& dir) const noexcept {
+        constexpr auto ptr_to(this auto&& self, node::pointer nd, traverse_direction_type& dir) noexcept {
             if (nd->parent) {
                 if (nd->parent->left == nd) {
                     dir = left;
@@ -344,7 +344,7 @@ namespace utils {
                     return std::addressof(nd->parent->right);
                 }
             }
-            return std::addressof(root_);
+            return std::addressof(self.root_);
         }
         static constexpr node::pointer* ptr_to_right_spine(node::pointer nd, node::pointer& root) noexcept {
             return nd == root ? std::addressof(root) : std::addressof(nd->parent->right);
@@ -379,7 +379,7 @@ namespace utils {
         template <bool Safe = false, typename Self, typename TR, typename S, typename R = std::remove_cvref_t<S>::result_type>
         constexpr R do_traverse_through(this Self&& self, TR&& traverser, S&& strategy, node::pointer nd) {
             traverse_direction_type parent_dir;
-            node_info info = self.ptr_to(nd, parent_dir);
+            auto info = self.ptr_to(nd, parent_dir);
             const node_info* const info_ptr = std::addressof(info);
             R result = self.template do_traverse<Safe>(traverser, strategy, *info);
             while (*info == self.root_) {
@@ -541,16 +541,17 @@ namespace utils {
                 nd->balance += 1;
                 return stop;
             }
-            template <typename TRS, typename TSS, std::size_t Idx = meta::search_v<TRS, insert_traverser>>
-            static constexpr traverse_direction_type transition(graph_traverser_composition<TRS, TSS>& trc,
-                const order_statistic_tree& base, node_info info, traverse_direction_type dir) noexcept {
+            static constexpr auto transition =
+            []<typename TRS, typename TSS, std::size_t Idx = meta::search_v<TRS, insert_traverser>>
+            (graph_traverser_composition<TRS, TSS>& trc,
+                const order_statistic_tree& base, node_info info, traverse_direction_type dir) noexcept -> traverse_direction_type {
                 if (dir != stop) return dir;
                 const typename node::pointer nd = *info;
                 if (nd->left) {
                     trc.transition_to(Idx);
                     return left;
                 }
-                insert_traverser& self = get<Idx>(trc).first;
+                insert_traverser_base& self = get<Idx>(trc).first;
                 if constexpr (MakeNode) {
                     self.inserted = Hint ? base.make_node(nd, self.hint) : base.make_node(nd);
                 }
@@ -558,7 +559,7 @@ namespace utils {
                 nd->left_size = 1;
                 nd->balance -= 1;
                 return stop;
-            }
+            };
         };
         template <bool MakeNode, bool Hint>
         struct insert_front_traverser : insert_traverser_base {
@@ -602,19 +603,20 @@ namespace utils {
                 replace_node(this->replaced, const_cast<node::pointer*>(info), (*info)->left);
                 return stop;
             }
-            template <typename TRS, typename TSS, std::size_t Idx = meta::search_v<TRS, extract_traverser>>
-            static constexpr traverse_direction_type transition(graph_traverser_composition<TRS, TSS>& trc,
-                const order_statistic_tree&, node_info info, traverse_direction_type dir) noexcept {
+            static constexpr auto transition =
+            []<typename TRS, typename TSS, std::size_t Idx = meta::search_v<TRS, extract_traverser>>
+            (graph_traverser_composition<TRS, TSS>& trc,
+                const order_statistic_tree&, node_info info, traverse_direction_type dir) noexcept -> traverse_direction_type {
                 if (dir != stop) return dir;
-                extract_traverser& self = get<Idx>(trc).first;
-                record(const_cast<node::pointer*>(info));
+                extract_traverser_base& self = get<Idx>(trc).first;
+                self.record(const_cast<node::pointer*>(info));
                 if ((*info)->left) {
                     trc.transition_to(Idx);
                     return left;
                 }
                 replace_node(self.replaced, (*info)->right);
                 return stop;
-            }
+            };
         };
         struct extract_front_traverser : extract_traverser_base {
             constexpr traverse_direction_type operator()(const order_statistic_tree&, node_info info) noexcept {
@@ -766,7 +768,7 @@ namespace utils {
             return {root, max};
         }
         constexpr std::pair<typename node::pointer, typename node::pointer> build_from_other(
-            node::pointer root, node::pointer end, auto&& asg_fn = &std::forward<const T&>) {
+            node::pointer root, node::pointer end, auto&& asg_fn) {
             if (!root) return {nullptr, nullptr};
             const typename node::pointer m = make_node(nullptr);
             if (root != end) {
@@ -778,6 +780,9 @@ namespace utils {
             m->left = l; l->parent = m;
             m->right = r; r->parent = m;
             return {m, max};
+        }
+        constexpr auto build_from_other(node::pointer root, node::pointer end) {
+            return build_from_other(root, end, cast<const T&>());
         }
         constexpr node::pointer do_find(size_type rank) const noexcept {
             return do_traverse<true>(rank_traverser(rank), find_strategy(), root_);
@@ -993,7 +998,7 @@ namespace utils {
                 do_swap(other);
             } else if (alloc_ != other.alloc_) {
                 const auto [root, end] =
-                    build_from_other(other.root_, other.end_, &std::move<T>);
+                    build_from_other(other.root_, other.end_, cast<T&&>());
                 clear();
                 root_ = root;
                 end_ = end;
@@ -1225,7 +1230,7 @@ namespace utils {
             using IT = insert_traverser<true, std::is_null_pointer_v<H>>;
             graph_traverser_composition tr(
                 fp::make_tuple(rank_traverser(rank), IT({.hint = hint})),
-                fp::make_tuple(&IT::transition, identity_transition()));
+                fp::make_tuple(IT::transition, identity_transition()));
             do_traverse(tr, insert_strategy(), root_);
             const typename node::pointer inserted = get<1>(tr).first.inserted;
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
@@ -1236,7 +1241,7 @@ namespace utils {
             using IT = insert_traverser<true, std::is_null_pointer_v<H>>;
             graph_traverser_composition tr(
                 fp::make_tuple(constant<stop>(), IT({.hint = hint})),
-                fp::make_tuple(&IT::transition, identity_transition()));
+                fp::make_tuple(IT::transition, identity_transition()));
             do_traverse_through(tr, insert_strategy(), pos.get());
             const typename node::pointer inserted = get<1>(tr).first.inserted;
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
@@ -1417,7 +1422,7 @@ namespace utils {
             if (nh.empty()) return end();
             graph_traverser_composition tr(
                 fp::tuple(rank_traverser(rank), IT({.inserted = nh.nd_})),
-                fp::tuple(&IT::transition, identity_transition()));
+                fp::tuple(IT::transition, identity_transition()));
             do_traverse(tr, insert_strategy(), root_);
             nh.make_empty();
             return iterator(get<1>(tr).first.inserted);
@@ -1428,7 +1433,7 @@ namespace utils {
             if (nh.empty()) return end();
             graph_traverser_composition tr(
                 fp::tuple(constant<stop>(), IT({.inserted = nh.nd_})),
-                fp::tuple(&IT::transition, identity_transition()));
+                fp::tuple(IT::transition, identity_transition()));
             do_traverse_through(tr, insert_strategy(), pos.get());
             nh.make_empty();
             return iterator(get<1>(tr).first.inserted);
@@ -1437,21 +1442,21 @@ namespace utils {
         template <typename R>
         requires (emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
         constexpr void insert_range(R&& values) {
-            order_statistic_tree r(std::forward<R>(values));
+            order_statistic_tree r(std::from_range, std::forward<R>(values));
             merge(r);
         }
         // (14)
         template <typename R>
         requires (emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
         constexpr void insert_range(size_type rank, R&& values) {
-            order_statistic_tree m(std::forward<R>(values));
+            order_statistic_tree m(std::from_range, std::forward<R>(values));
             merge(rank, m);
         }
         // (15)
         template <typename R>
         requires (emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
         constexpr void insert_range(const_iterator pos, R&& values) {
-            order_statistic_tree m(std::forward<R>(values));
+            order_statistic_tree m(std::from_range, std::forward<R>(values));
             merge(pos, m);
         }
         /// @}
@@ -1534,14 +1539,14 @@ namespace utils {
         constexpr extract_traverser_base do_extract(size_type rank) noexcept {
             graph_traverser_composition tr(
                 fp::make_tuple(rank_traverser(rank), extract_traverser()),
-                fp::make_tuple(&extract_traverser::transition, identity_transition()));
+                fp::make_tuple(extract_traverser::transition, identity_transition()));
             do_traverse(tr, extract_strategy(), root_);
             return get<1>(tr).first;
         }
         constexpr extract_traverser_base do_extract(node::pointer pos) noexcept {
             graph_traverser_composition tr(
                 fp::make_tuple(constant<stop>(), extract_traverser()),
-                fp::make_tuple(&extract_traverser::transition, identity_transition()));
+                fp::make_tuple(extract_traverser::transition, identity_transition()));
             do_traverse_through(tr, extract_strategy(), pos);
             return get<1>(tr).first;
         }

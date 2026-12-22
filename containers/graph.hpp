@@ -284,8 +284,10 @@ namespace utils {
         /// `get<S>(tss)(*this, get<S>(trs)(graph, info))`.
         template <typename G>
         requires (
-            meta::product<meta::map<meta::bind_back<detail::is_graph_traverser, G>::template trait, TRS>>::value &&
-            meta::product<meta::map<meta::bind_back<detail::is_transition, graph_traverser_composition, G>::template trait, TSS>>::value)
+            meta::reduce_v<std::conjunction,
+                meta::map_t<meta::bind_back<detail::is_graph_traverser, G>::template trait, TRS>> &&
+            meta::reduce_v<std::conjunction,
+                meta::map_t<meta::bind_back<detail::is_transition, graph_traverser_composition, G>::template trait, TSS>>)
         constexpr G::traverse_direction_type operator()(const G& graph, const G::node_info& info) {
             return transition_table<G>::value[state_](*this, graph, info);
         }
