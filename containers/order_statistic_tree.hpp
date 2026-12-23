@@ -1690,10 +1690,10 @@ namespace utils {
         constexpr void do_merge(order_statistic_tree& other, const split_strategy::result_type& split_result) noexcept {
             const auto& [pivot, _, l, lh, r, rh] = split_result;
             const size_type oh = other.height();
-            const auto [m, dh] = do_join(pivot, l, other.root_, oh - lh);
-            other.root_ = m;
-            other.extract_end();
-            root_ = other.do_join(other.end_, other.root_, r, rh - (std::max(lh, oh) + dh)).first;
+            const auto [m, dh] = do_join(pivot, other.root_, r, rh - oh);
+            root_ = m;
+            do_extract(other.end_);
+            root_ = do_join(other.end_, l, root_, std::max(oh, rh) + dh - lh).first;
             do_extract(other.end_);
             other.root_ = other.end_;
             other.end_->left = nullptr;
