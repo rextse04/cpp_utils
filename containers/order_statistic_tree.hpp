@@ -723,9 +723,9 @@ namespace utils {
                     auto& [pivot, h, l, lh, r, rh] = *right;
                     const size_type lth = h - nd->balance;
                     h = std::max(lth, h) + 1;
-                    const auto [r_new, dh] =
+                    const auto [l_new, dh] =
                         base.do_join(nd, nd->left, l, lh - lth);
-                    r = r_new;
+                    l = l_new;
                     lh = std::max(lth, lh) + dh;
                     return *right;
                 } else {
@@ -830,16 +830,18 @@ namespace utils {
         constexpr auto do_join(node::pointer pivot, node::pointer left, node::pointer right, difference_type balance) const noexcept
         -> std::pair<typename node::pointer, difference_type> {
             using dir_ptr = node::pointer node::*;
-            typename node::pointer joined;
+            typename node::pointer joined, child;
             dir_ptr lp, rp;
             difference_type dir;
             if (balance >= 0) {
                 joined = right;
+                child = left;
                 lp = &node::left;
                 rp = &node::right;
                 dir = 1;
             } else {
                 joined = left;
+                child = right;
                 lp = &node::right;
                 rp = &node::left;
                 dir = -1;
@@ -850,19 +852,29 @@ namespace utils {
                 nd = std::addressof((*nd)->*lp);
             }
             pivot->parent = *nd ? (*nd)->parent : nullptr;
-            pivot->*lp = left; if (left) left->parent = pivot;
+            pivot->*lp = child; if (child) child->parent = pivot;
             pivot->*rp = *nd; if (*nd) (*nd)->parent = pivot;
-            pivot->left_size = balance >= 0 ? (left ? left->left_size : 0) + 1 : do_size(*nd);
+            pivot->left_size = balance >= 0 ? (child ? child->left_size + 1 : 0) : do_size(*nd);
             pivot->balance = balance;
             *nd = pivot;
             difference_type dh = 1;
-            const node_info* const info_ptr = std::addressof(nd);
-            while (*nd != joined) {
-                nd = (*nd)->parent == joined ? std::addressof((*nd)->parent->parent->*lp) : std::addressof(joined);
-                if (balance >= 0) {
-                    dh = insert_strategy::operator()(*this, info_ptr, nullptr, std::addressof(dh), nullptr);
-                } else {
-                    dh = insert_strategy::operator()(*this, info_ptr, nullptr, nullptr, std::addressof(dh));
+            if (*nd != joined) {
+                const auto next = [&, info_ptr = std::addressof(nd)]() {
+                    if (balance >= 0) {
+                        dh = insert_strategy::operator()(*this, info_ptr, nullptr, std::addressof(dh), nullptr);
+                    } else {
+                        dh = insert_strategy::operator()(*this, info_ptr, nullptr, nullptr, std::addressof(dh));
+                    }
+                };
+                while (true) {
+                    if ((*nd)->parent == joined) {
+                        nd = std::addressof(joined);
+                        next();
+                        break;
+                    } else {
+                        nd = std::addressof((*nd)->parent->parent->*lp);
+                        next();
+                    }
                 }
             }
             return {joined, dh};

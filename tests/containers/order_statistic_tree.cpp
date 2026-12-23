@@ -152,4 +152,5 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, u);
     t.insert(2, values.begin() + 2, values.begin() + 6);
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
 }
