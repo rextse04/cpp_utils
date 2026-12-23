@@ -1205,14 +1205,16 @@ namespace utils {
         constexpr bool empty() const noexcept { return root_ == end_ && !root_->left; }
     private:
         constexpr size_type do_size(node::pointer nd) const noexcept {
-            return do_traverse<true>(max_traverser(), size_strategy(), std::as_const(nd)) - 1;
+            return do_traverse<true>(max_traverser(), size_strategy(), std::as_const(nd));
         }
     public:
         /// @brief Returns the number of elements the container currently holds.
         ///
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
-        constexpr size_type size() const noexcept { return do_size(root_); }
+        constexpr size_type size() const noexcept {
+            return do_size(root_) - 1; // minus one for sentinel
+        }
         /// @brief Returns the theoretical maximum number of elements the container can hold.
         ///
         /// <h3>Time Complexity</h3>
