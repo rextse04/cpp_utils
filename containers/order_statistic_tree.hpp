@@ -699,7 +699,7 @@ namespace utils {
         struct split_strategy {
             // {pivot, height(node), left, height(left), right, height(right)}
             using result_type =
-                std::tuple<typename node::pointer, typename node::pointer, size_type, typename node::pointer, size_type>;
+                std::tuple<typename node::pointer, size_type, typename node::pointer, size_type, typename node::pointer, size_type>;
 
             template <typename D, typename L, typename R>
             static constexpr result_type operator()(const order_statistic_tree& base,
@@ -726,7 +726,7 @@ namespace utils {
                     const auto [r_new, dh] =
                         base.do_join(nd, nd->left, l, lh - lth);
                     r = r_new;
-                    rh = std::max(lth, lh) + dh;
+                    lh = std::max(lth, lh) + dh;
                     return *right;
                 } else {
                     throw std::domain_error("'both' not supported by split_strategy");
@@ -824,11 +824,11 @@ namespace utils {
             destroy_node(alloc, end_, false);
             do_clear(root_);
         }
-        // left and begin nullable
+        // left and right nullable
         // balance = height(right) - height(left)
         // returns the root of the joined tree and dh, where height(joined) = max(height(left), height(right)) + dh
         constexpr auto do_join(node::pointer pivot, node::pointer left, node::pointer right, difference_type balance) const noexcept
-        -> std::pair<typename node::pointer, int> {
+        -> std::pair<typename node::pointer, difference_type> {
             using dir_ptr = node::pointer node::*;
             typename node::pointer joined;
             dir_ptr lp, rp;
@@ -852,7 +852,7 @@ namespace utils {
             pivot->parent = *nd ? (*nd)->parent : nullptr;
             pivot->*lp = left; if (left) left->parent = pivot;
             pivot->*rp = *nd; if (*nd) (*nd)->parent = pivot;
-            pivot->left_size = balance >= 0 ? left->left_size + 1 : do_size(*nd);
+            pivot->left_size = balance >= 0 ? (left ? left->left_size : 0) + 1 : do_size(*nd);
             pivot->balance = balance;
             *nd = pivot;
             difference_type dh = 1;
@@ -1674,15 +1674,16 @@ namespace utils {
             return {r, end, alloc_};
         }
         constexpr void do_merge(order_statistic_tree& other, const split_strategy::result_type& split_result) noexcept {
-            const auto& [pivot, h, l, lh, r, rh] = split_result;
-            h = std::max(lh, other.height());
-            const auto [m, dh] =
-                do_join(pivot, l, other.root_, other.height() - lh);
+            const auto& [pivot, _, l, lh, r, rh] = split_result;
+            const size_type oh = other.height();
+            const auto [m, dh] = do_join(pivot, l, other.root_, oh - lh);
             other.root_ = m;
-            h += dh;
             other.extract_end();
-            root_ = other.do_join(other.end_, other.root_, r, rh - h).first;
+            root_ = other.do_join(other.end_, other.root_, r, rh - (std::max(lh, oh) + dh)).first;
+            do_extract(other.end_);
             other.root_ = other.end_;
+            other.end_->left = nullptr;
+            other.end_->right = nullptr;
         }
     public:
         /// @defgroup order_statistic_treesplit utils::order_statistic_tree::split
@@ -1724,6 +1725,8 @@ namespace utils {
         /// }
         /// ```
         ///
+        /// The behavior is undefined if `get_allocator() != other.get_allocator()`.
+        ///
         /// <h3>Time Complexity</h3>
         /// @f$O(\log(N+M))@f$, where @f$N@f$ is `size()` and @f$M@f$ is `other.size()`.
         /// @{
@@ -1732,10 +1735,13 @@ namespace utils {
         constexpr void merge(order_statistic_tree& other) noexcept {
             using std::swap;
             extract_end();
+            [[assume(root_)]]; [[assume(other.root_)]];
             std::tie(root_, std::ignore) = do_join(end_, root_, other.root_, other.height() - height());
             do_extract(end_);
             swap(end_, other.end_);
             other.root_ = other.end_;
+            other.end_->left = nullptr;
+            other.end_->right = nullptr;
         }
         /// @brief Merges with `other` before the element at the specified `rank`.
         ///

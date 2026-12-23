@@ -62,8 +62,8 @@ namespace utils::detail::test {
     };
 }
 
-#define VALUES_INIT {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
-static constexpr std::array<std::string_view, 10> values VALUES_INIT;
+#define VALUES_INIT "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"
+static constexpr std::array<std::string_view, 10> values{VALUES_INIT};
 
 static void basic_test_empty_check(const OST& t, bool empty = true) {
     BOOST_CHECK_EQUAL(t.empty(), empty);
@@ -96,15 +96,15 @@ static void basic_test_clear(OST& t) {
 }
 BOOST_AUTO_TEST_CASE(basic_test) {
     {
-        OST t(values.begin(), values.end());
+        const OST t(values.begin(), values.end());
         BOOST_CALL_TEST_PROC(basic_test_core, t);
     }
     {
-        OST t VALUES_INIT;
+        const OST t{VALUES_INIT};
         BOOST_CALL_TEST_PROC(basic_test_core, t);
     }
     {
-        OST t(std::from_range, values);
+        const OST t(std::from_range, values);
         BOOST_CALL_TEST_PROC(basic_test_core, t);
     }
     OST t;
@@ -147,9 +147,9 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     BOOST_CALL_TEST_PROC(basic_test_core, t);
     BOOST_CALL_TEST_PROC(basic_test_clear, t);
 
-    const OST u{"one", "six", "seven", "eight", "nine"};
+    const OST u{"zero", "one", "six", "seven", "eight", "nine"};
     t = u;
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, u);
-    t.insert(values.begin() + 2, values.begin() + 6);
+    t.insert(2, values.begin() + 2, values.begin() + 6);
 }
