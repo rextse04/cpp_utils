@@ -324,11 +324,13 @@ namespace utils {
         }
         constexpr void destroy_node(node::pointer nd, bool holds_value = true) { destroy_node(alloc_, nd, holds_value); }
         // child must the only child of og or nullptr
+        // does not update left_size or balance
         static constexpr void replace_node(node::pointer* og, node::pointer child) noexcept {
             if (child) child->parent = (*og)->parent;
             *og = child;
         }
         // child must be the only child of nd or nullptr
+        // does not update left_size or balance
         static constexpr void replace_node(node::pointer* og, node::pointer* nd, node::pointer child) noexcept {
             const typename node::pointer extracted = *og;
             *og = *nd;
