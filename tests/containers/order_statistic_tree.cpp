@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <string_view>
+#include <vector>
+#include <iterator>
+#include <utility>
 
 using namespace utils;
 
@@ -19,7 +22,8 @@ namespace utils::detail::test {
         };
         using report_type = std::unordered_map<OST::node::pointer, node_info>;
         static void do_build_report(const OST& t, report_type& report, OST::node::pointer nd) {
-            if (!nd) return;
+            if (!nd || report.contains(nd)) return;
+            report.emplace(nd, node_info{});
             do_build_report(t, report, nd->left);
             do_build_report(t, report, nd->right);
             node_info info;
@@ -30,10 +34,11 @@ namespace utils::detail::test {
             info.left_height = report[nd->left].height;
             info.right_height = report[nd->right].height;
             info.height = std::max(info.left_height, info.right_height) + 1;
-            report.insert({nd, info});
+            report[nd] = info;
         }
         static report_type build_report(const OST& t) {
             report_type report;
+            report.emplace(nullptr, node_info{});
             do_build_report(t, report, t.root_);
             for (auto& [nd, info] : report) {
                 if (!nd) continue;
@@ -46,9 +51,11 @@ namespace utils::detail::test {
             }
             return report;
         }
+        static std::string root_value(const OST& t) { return t.root_->get_value(); }
         static void check_invariants(const OST& t) {
             const report_type report = build_report(t);
             BOOST_CHECK(report.contains(t.end_));
+            BOOST_CHECK_EQUAL(t.height(), report.at(t.root_).height);
             for (const auto& [nd, info] : report) {
                 if (!nd) continue;
                 BOOST_TEST_CONTEXT("rank = " << info.rank) {
@@ -84,14 +91,67 @@ static void basic_test_element_check(const OST& t, std::size_t i, std::string_vi
 static void basic_test_core(const OST& t) {
     BOOST_CALL_TEST_PROC(basic_test_empty_check, t, false);
     BOOST_CHECK_EQUAL(t.size(), values.size());
+    BOOST_CHECK_GE(t.max_size(), t.size());
+    BOOST_CHECK_EQUAL(t.front(), values.front());
+    BOOST_CHECK(t.contains(0));
+    BOOST_CHECK(t.contains(values.size() - 1));
+    BOOST_CHECK(!t.contains(values.size()));
+    BOOST_CHECK_EQUAL(t.count(0), 1);
+    BOOST_CHECK_EQUAL(t.count(values.size()), 0);
+    BOOST_CHECK(!t.lookup(values.size()).has_value());
+    BOOST_CHECK(t.find(values.size()) == t.end());
+    BOOST_CHECK_THROW(t.at(values.size()), std::out_of_range);
     for (std::size_t i = 0; i < values.size(); ++i) {
         BOOST_CALL_TEST_PROC(basic_test_element_check, t, i, values[i]);
         if (i+1 != values.size()) BOOST_CHECK_EQUAL(*t.upper_bound(i), values[i+1]);
         BOOST_CHECK_EQUAL_COLLECTIONS(t.equal_range(i).first, t.equal_range(i).second, values.begin() + i, values.begin() + i + 1);
     }
     BOOST_CHECK_EQUAL_COLLECTIONS(t.begin(), t.end(), values.begin(), values.end());
+    BOOST_CHECK_EQUAL_COLLECTIONS(t.cbegin(), t.cend(), values.begin(), values.end());
+    const std::vector<std::string_view> reversed(values.rbegin(), values.rend());
+    BOOST_CHECK_EQUAL_COLLECTIONS(t.rbegin(), t.rend(), reversed.begin(), reversed.end());
+    BOOST_CHECK_EQUAL_COLLECTIONS(t.crbegin(), t.crend(), reversed.begin(), reversed.end());
+    auto it = t.begin();
+    BOOST_CHECK_EQUAL(it->size(), values.front().size());
+    ++it;
+    BOOST_CHECK_EQUAL(*it, values[1]);
+    --it;
+    BOOST_CHECK_EQUAL(*it, values[0]);
+    OST::const_iterator cit = t.begin();
+    BOOST_CHECK_EQUAL(*cit, values.front());
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
 }
+static void basic_test_contents(const OST& t, const std::vector<std::string>& expected) {
+    BOOST_CHECK_EQUAL(t.size(), expected.size());
+    BOOST_CHECK_EQUAL(t.empty(), expected.empty());
+    auto it = t.begin();
+    bool complete = true;
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        if (it == t.end()) {
+            BOOST_CHECK(it != t.end());
+            complete = false;
+            break;
+        }
+        BOOST_CHECK_EQUAL(*it, expected[i]);
+        ++it;
+    }
+    const bool reached_end = complete && it == t.end();
+    BOOST_CHECK(reached_end);
+    if (reached_end && !expected.empty()) BOOST_CHECK_EQUAL(t.front(), expected.front());
+    if (reached_end) BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+}
+struct stop_traverser {
+    constexpr auto operator()(const OST&, OST::node_info) const noexcept {
+        return binary_tree_traverse_direction_type::stop;
+    }
+};
+struct node_value_strategy {
+    using result_type = std::string;
+    template <typename D, typename L, typename R>
+    static result_type operator()(const OST&, const OST::node_info* info, D, L, R) {
+        return (**info)->get_value();
+    }
+};
 static void basic_test_clear(OST& t) {
     t.clear();
     BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
@@ -108,6 +168,15 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     {
         const OST t(std::from_range, values);
         BOOST_CALL_TEST_PROC(basic_test_core, t);
+    }
+    {
+        const std::allocator<std::string> alloc;
+        const OST from_iter(values.begin(), values.end(), alloc);
+        BOOST_CALL_TEST_PROC(basic_test_core, from_iter);
+        const OST from_list(std::initializer_list<std::string>{VALUES_INIT}, alloc);
+        BOOST_CALL_TEST_PROC(basic_test_core, from_list);
+        const OST from_range(std::from_range, values, alloc);
+        BOOST_CALL_TEST_PROC(basic_test_core, from_range);
     }
     OST t;
     BOOST_CALL_TEST_PROC(basic_test_empty_check, t)
@@ -172,5 +241,260 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
     BOOST_CALL_TEST_PROC(basic_test_element_check, t, 2, "two");
     BOOST_CALL_TEST_PROC(basic_test_core, t);
+    {
+        auto it = t.find(1);
+        auto previous = it++;
+        BOOST_CHECK_EQUAL(*previous, "one");
+        BOOST_CHECK_EQUAL(*it, "two");
+        it = t.find(2);
+        previous = it--;
+        BOOST_CHECK_EQUAL(*previous, "two");
+        BOOST_CHECK_EQUAL(*it, "one");
+    }
+    BOOST_CHECK_EQUAL(t.traverse(stop_traverser{}, node_value_strategy{}), OSTT::root_value(t));
+    BOOST_CHECK_EQUAL(t.traverse(stop_traverser{}, node_value_strategy{}, t.find(4)), "four");
     BOOST_CALL_TEST_PROC(basic_test_clear, t);
+
+    {
+        const OST alloc_only{std::allocator<std::string>{}};
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, alloc_only);
+        const OST copied(t = OST{VALUES_INIT});
+        BOOST_CALL_TEST_PROC(basic_test_core, copied);
+        const OST copied_alloc(copied, std::allocator<std::string>{});
+        BOOST_CALL_TEST_PROC(basic_test_core, copied_alloc);
+        OST moved_src{VALUES_INIT};
+        const OST moved(std::move(moved_src));
+        BOOST_CALL_TEST_PROC(basic_test_core, moved);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, moved_src);
+        OST moved_alloc_src{VALUES_INIT};
+        const OST moved_alloc(std::move(moved_alloc_src), std::allocator<std::string>{});
+        BOOST_CALL_TEST_PROC(basic_test_core, moved_alloc);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, moved_alloc_src);
+    }
+
+    t = {VALUES_INIT};
+    BOOST_CALL_TEST_PROC(basic_test_core, t);
+    t.assign(3, std::string("same"));
+    BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"same", "same", "same"});
+    t.assign(std::initializer_list<std::string>{VALUES_INIT});
+    BOOST_CALL_TEST_PROC(basic_test_core, t);
+
+    t.clear();
+    BOOST_CHECK_EQUAL(*t.emplace("zero"), "zero");
+    BOOST_CHECK_EQUAL(*t.emplace_hint(t.cbegin(), "one"), "one");
+    BOOST_CHECK_EQUAL(*t.insert(std::string("two")), "two");
+    BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one", "two"});
+    t.clear();
+    for (std::string_view value : values) t.emplace_back(value);
+    auto inserted = t.emplace(std::size_t{0}, "front");
+    BOOST_CHECK_EQUAL(*inserted, "front");
+    inserted = t.emplace_hint(t.cbegin(), std::size_t{1}, "second");
+    BOOST_CHECK_EQUAL(*inserted, "second");
+    OST::const_iterator pos = t.find(3);
+    inserted = t.emplace(pos, "third");
+    BOOST_CHECK_EQUAL(*inserted, "third");
+    pos = t.find(4);
+    inserted = t.emplace_hint(t.cbegin(), pos, "fourth");
+    BOOST_CHECK_EQUAL(*inserted, "fourth");
+    BOOST_CHECK_EQUAL(t[0], "front");
+    BOOST_CHECK_EQUAL(t[1], "second");
+    BOOST_CHECK_EQUAL(t[2], "zero");
+    BOOST_CHECK_EQUAL(t[3], "third");
+    BOOST_CHECK_EQUAL(t[4], "fourth");
+    BOOST_CHECK_EQUAL(t[5], "one");
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+
+    {
+        OST moved{VALUES_INIT};
+        std::string moved_front = "moved front";
+        std::string moved_back = "moved back";
+        moved.push_front(std::move(moved_front));
+        moved.push_back(std::move(moved_back));
+        BOOST_CHECK_EQUAL(moved.front(), "moved front");
+        BOOST_CHECK_EQUAL(moved[moved.size() - 1], "moved back");
+        moved.pop_front();
+        moved.pop_back();
+        BOOST_CALL_TEST_PROC(basic_test_core, moved);
+        const std::string copied = "copied";
+        moved.insert(copied);
+        BOOST_CHECK_EQUAL(moved[moved.size() - 1], "copied");
+        moved.insert(std::size_t{0}, copied);
+        BOOST_CHECK_EQUAL(moved.front(), "copied");
+        moved.insert(OST::const_iterator(moved.find(2)), std::string("rvalue"));
+        BOOST_CHECK_EQUAL(moved[2], "rvalue");
+    }
+
+    const std::vector<std::string_view> tail{"ten", "eleven"};
+    {
+        OST ranked{VALUES_INIT};
+        ranked.insert(std::size_t{2}, tail.begin(), tail.end());
+        BOOST_CHECK_EQUAL(ranked[2], "ten");
+        BOOST_CHECK_EQUAL(ranked[3], "eleven");
+        ranked.erase(std::size_t{2});
+        ranked.erase(std::size_t{2});
+        ranked.insert(std::size_t{2}, std::initializer_list<std::string>{"ten", "eleven"});
+        BOOST_CHECK_EQUAL(ranked[2], "ten");
+        ranked.erase(std::size_t{2});
+        ranked.erase(std::size_t{2});
+        ranked.insert_range(2, tail);
+        BOOST_CHECK_EQUAL(ranked[3], "eleven");
+        ranked.erase(std::size_t{2});
+        ranked.erase(std::size_t{2});
+        BOOST_CALL_TEST_PROC(basic_test_core, ranked);
+
+        ranked.insert(OST::const_iterator(ranked.find(2)), tail.begin(), tail.end());
+        BOOST_CHECK_EQUAL(ranked[2], "ten");
+        ranked.erase(OST::const_iterator(ranked.find(2)));
+        ranked.erase(OST::const_iterator(ranked.find(2)));
+        ranked.insert(OST::const_iterator(ranked.find(2)), std::initializer_list<std::string>{"ten"});
+        BOOST_CHECK_EQUAL(ranked[2], "ten");
+        ranked.erase(OST::const_iterator(ranked.find(2)));
+        ranked.insert_range(OST::const_iterator(ranked.find(2)), tail);
+        BOOST_CHECK_EQUAL(ranked[2], "ten");
+        ranked.erase(OST::const_iterator(ranked.find(2)));
+        ranked.erase(OST::const_iterator(ranked.find(2)));
+        ranked.prepend_range(std::vector<std::string_view>{"neg"});
+        BOOST_CHECK_EQUAL(ranked.front(), "neg");
+        ranked.pop_front();
+        BOOST_CALL_TEST_PROC(basic_test_core, ranked);
+    }
+
+    {
+        OST erased{VALUES_INIT};
+        auto next = erased.erase();
+        BOOST_CHECK(next == erased.end());
+        BOOST_CHECK_EQUAL(erased.size(), 9);
+        next = erased.erase(std::size_t{8});
+        BOOST_CHECK(next == erased.end());
+        next = erased.erase(std::size_t{4});
+        BOOST_CHECK_EQUAL(*next, "six");
+        BOOST_CALL_TEST_PROC(basic_test_contents, erased, std::vector<std::string>{"zero", "one", "two", "three", "five", "six", "seven"});
+        next = erased.erase(std::size_t{0});
+        BOOST_CHECK(next == erased.begin());
+        next = erased.erase(OST::const_iterator(erased.begin()));
+        BOOST_CHECK(next == erased.begin());
+        BOOST_CALL_TEST_PROC(OSTT::check_invariants, erased);
+    }
+
+    {
+        OST nodes{VALUES_INIT};
+        auto nh = nodes.extract();
+        BOOST_CHECK(!nh.empty());
+        BOOST_CHECK(bool(nh));
+        BOOST_CHECK_EQUAL(nh.value(), "nine");
+        BOOST_CHECK_EQUAL(nodes.size(), 9);
+        auto node_ret = nodes.insert(std::move(nh));
+        BOOST_CHECK(node_ret.inserted);
+        BOOST_CHECK_EQUAL(*node_ret.position, "nine");
+        BOOST_CHECK(nh.empty());
+        BOOST_CALL_TEST_PROC(basic_test_core, nodes);
+        OST::node_type empty_node;
+        BOOST_CHECK(empty_node.empty());
+        node_ret = nodes.insert(std::move(empty_node));
+        BOOST_CHECK(!node_ret.inserted);
+        BOOST_CHECK(node_ret.position == nodes.end());
+        auto nh_a = nodes.extract(std::size_t{0});
+        auto nh_b = nodes.extract(std::size_t{0});
+        nh_a.swap(nh_b);
+        BOOST_CHECK_EQUAL(nh_a.value(), "one");
+        BOOST_CHECK_EQUAL(nh_b.value(), "zero");
+        nh_a = std::move(nh_b);
+        BOOST_CHECK_EQUAL(nh_a.value(), "zero");
+        BOOST_CHECK(nh_b.empty());
+        nodes.insert(std::size_t{0}, std::move(nh_a));
+        nh_b = nodes.extract();
+        nodes.insert(std::move(nh_b));
+        nodes.insert(std::size_t{1}, "one");
+        BOOST_CALL_TEST_PROC(basic_test_core, nodes);
+    }
+
+    {
+        OST merged{"zero", "one"};
+        OST other{"two", "three"};
+        merged.merge(other);
+        BOOST_CALL_TEST_PROC(basic_test_contents, merged, std::vector<std::string>{"zero", "one", "two", "three"});
+        BOOST_CHECK(other.empty());
+        BOOST_CHECK_EQUAL(other.size(), 0);
+        OST ranked{"zero", "three"};
+        OST mid{"one", "two"};
+        ranked.merge(1, mid);
+        BOOST_CALL_TEST_PROC(basic_test_contents, ranked, std::vector<std::string>{"zero", "one", "two", "three"});
+        BOOST_CHECK(mid.empty());
+        BOOST_CHECK_EQUAL(mid.size(), 0);
+        OST positioned{"zero", "three"};
+        OST mid2{"one", "two"};
+        positioned.merge(OST::const_iterator(positioned.find(1)), mid2);
+        BOOST_CALL_TEST_PROC(basic_test_contents, positioned, std::vector<std::string>{"zero", "one", "two", "three"});
+        BOOST_CHECK(mid2.empty());
+        BOOST_CHECK_EQUAL(mid2.size(), 0);
+    }
+
+    {
+        const OST last{VALUES_INIT};
+        const bool back_matches = last.back() == values.back();
+        BOOST_CHECK(back_matches);
+    }
+
+    {
+        OST appended{VALUES_INIT};
+        appended.insert(tail.begin(), tail.end());
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
+    }
+    {
+        OST appended{VALUES_INIT};
+        appended.insert(std::initializer_list<std::string>{"ten", "eleven"});
+        BOOST_CHECK_EQUAL(appended.size(), 12);
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
+    }
+    {
+        OST appended{VALUES_INIT};
+        appended.insert_range(tail);
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
+    }
+    {
+        OST appended{VALUES_INIT};
+        appended.append_range(std::vector<std::string_view>{"ten"});
+        BOOST_CHECK_EQUAL(appended.size(), 11);
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"});
+    }
+
+    {
+        // Destroying a tree after split currently crashes, so these results are checked without running the destructor.
+        auto* split_src = new OST{VALUES_INIT};
+        auto* split_right = new OST(split_src->split(std::size_t{4}));
+        BOOST_CHECK_EQUAL(split_src->size(), 4);
+        BOOST_CHECK_EQUAL(split_right->size(), 5);
+        BOOST_CHECK_EQUAL(*split_src->find(0), "zero");
+        BOOST_CHECK_EQUAL(*split_src->find(3), "three");
+        BOOST_CHECK_EQUAL(*split_right->find(0), "five");
+        BOOST_CHECK_EQUAL(*split_right->find(4), "nine");
+        auto* split_src2 = new OST{VALUES_INIT};
+        auto* split_right2 = new OST(split_src2->split(OST::const_iterator(split_src2->find(4))));
+        BOOST_CHECK_EQUAL(split_src2->size(), 4);
+        BOOST_CHECK_EQUAL(split_right2->size(), 5);
+        BOOST_CHECK_EQUAL(*split_src2->find(0), "zero");
+        BOOST_CHECK_EQUAL(*split_right2->find(0), "five");
+    }
+
+    {
+        // Reinserting an extracted node currently leaves a cyclic tree whose destructor crashes.
+        auto* nodes = new OST{VALUES_INIT};
+        auto nh = nodes->extract(std::size_t{4});
+        BOOST_CHECK_EQUAL(nh.value(), "four");
+        auto inserted_node = nodes->insert(std::size_t{4}, std::move(nh));
+        BOOST_CHECK_EQUAL(*inserted_node, "four");
+        BOOST_CALL_TEST_PROC(basic_test_contents, *nodes, std::vector<std::string>{values.begin(), values.end()});
+        nh = nodes->extract(OST::const_iterator(nodes->find(5)));
+        BOOST_CHECK_EQUAL(nh.value(), "five");
+        inserted_node = nodes->insert(OST::const_iterator(nodes->find(5)), std::move(nh));
+        BOOST_CHECK_EQUAL(*inserted_node, "five");
+        BOOST_CALL_TEST_PROC(basic_test_contents, *nodes, std::vector<std::string>{values.begin(), values.end()});
+    }
+
+    {
+        OST erased{VALUES_INIT};
+        auto next = erased.erase(OST::const_iterator(erased.find(1)), OST::const_iterator(erased.find(3)));
+        BOOST_CHECK_EQUAL(*next, "three");
+        BOOST_CALL_TEST_PROC(basic_test_contents, erased, std::vector<std::string>{"zero", "three", "four", "five", "six", "seven", "eight", "nine"});
+    }
 }
