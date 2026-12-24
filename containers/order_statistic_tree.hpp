@@ -41,6 +41,9 @@ namespace utils {
         using const_reference = const value_type&;
         using pointer = allocator_traits::pointer;
         using const_pointer = allocator_traits::const_pointer;
+    private:
+        static constexpr int size_type_bits = sizeof(size_type) * CHAR_BIT - 2;
+    public:
         /// @brief A tree node.
         class node {
         public:
@@ -63,7 +66,7 @@ namespace utils {
             /// `nullptr` if the right subtree is empty.
             pointer right;
             /// @brief Number of nodes in the left subtree.
-            size_type left_size : sizeof(size_type) * CHAR_BIT - 2;
+            size_type left_size : size_type_bits;
             /// @brief The balance factor of the node.
             ///
             /// The balance factor is defined as the height of the left subtree subtracted from the height of the right subtree.
@@ -205,12 +208,12 @@ namespace utils {
                 step(&node::right, &node::left);
                 return *this;
             }
-            constexpr iterator_base operator++(int) noexcept { iterator_base cp = *this; return ++cp; }
+            constexpr iterator_base operator++(int) noexcept { iterator_base cp = *this; ++*this; return cp; }
             constexpr iterator_base& operator--() noexcept {
                 step(&node::left, &node::right);
                 return *this;
             }
-            constexpr iterator_base operator--(int) noexcept { iterator_base cp = *this; return --cp; }
+            constexpr iterator_base operator--(int) noexcept { iterator_base cp = *this; --*this; return cp; }
         };
     public:
         /// @brief An `std::bidirectional_iterator` and <i>ConstexprIterator</i> to `value_type`.
@@ -346,7 +349,9 @@ namespace utils {
             nd->left_size = 0;
             nd->balance = 0;
         }
-        constexpr auto ptr_to(this auto&& self, node::pointer nd, traverse_direction_type& dir) noexcept {
+        template <typename Self>
+        constexpr auto ptr_to(this Self&& self, node::pointer nd, traverse_direction_type& dir) noexcept
+        -> follow_t<Self, typename node::pointer*> {
             if (nd == self.root_) return std::addressof(self.root_);
             if (nd->parent->left == nd) {
                 dir = left;
@@ -492,7 +497,7 @@ namespace utils {
             if (y->balance == 0) {
                 x->balance = 0 * dir;
                 z->balance = 0 * dir;
-            } else if (y->balance > 0) {
+            } else if (y->balance * dir > 0) {
                 x->balance = -1 * dir;
                 z->balance = 0 * dir;
             } else {
@@ -544,16 +549,23 @@ namespace utils {
         struct insert_traverser_base {
             allocator_traits::const_void_pointer hint;
             node::pointer inserted;
+
+            template <bool MakeNode, bool Hint>
+            constexpr void prepare(const order_statistic_tree& base, node::pointer nd) noexcept(!MakeNode) {
+                if constexpr (MakeNode) {
+                    auto& m_base = const_cast<order_statistic_tree&>(base);
+                    this->inserted = Hint ? m_base.make_node(nd, this->hint) : m_base.make_node(nd);
+                } else {
+                    make_leaf(this->inserted);
+                }
+            }
         };
         template <bool MakeNode, bool Hint>
         struct insert_traverser : insert_traverser_base {
-            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) noexcept {
+            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) {
                 const typename node::pointer nd = *info;
                 if (nd->right) return right;
-                if constexpr (MakeNode) {
-                    auto& m_base = const_cast<order_statistic_tree&>(base);
-                    this->inserted =  Hint ? m_base.make_node(nd, this->hint) : m_base.make_node(nd);
-                }
+                this->template prepare<MakeNode, Hint>(base, nd);
                 nd->right = this->inserted;
                 nd->balance += 1;
                 return stop;
@@ -561,7 +573,7 @@ namespace utils {
             static constexpr auto transition =
             []<typename TRS, typename TSS, std::size_t Idx = meta::search_v<TRS, insert_traverser>>
             (graph_traverser_composition<TRS, TSS>& trc,
-                const order_statistic_tree& base, node_info info, traverse_direction_type dir) noexcept -> traverse_direction_type {
+                const order_statistic_tree& base, node_info info, traverse_direction_type dir) -> traverse_direction_type {
                 if (dir != stop) return dir;
                 const typename node::pointer nd = *info;
                 if (nd->left) {
@@ -569,10 +581,7 @@ namespace utils {
                     return left;
                 }
                 insert_traverser_base& self = get<Idx>(trc).first;
-                if constexpr (MakeNode) {
-                    auto& m_base = const_cast<order_statistic_tree&>(base);
-                    self.inserted = Hint ? m_base.make_node(nd, self.hint) : m_base.make_node(nd);
-                }
+                self.template prepare<MakeNode, Hint>(base, nd);
                 nd->left = self.inserted;
                 nd->left_size = 1;
                 nd->balance -= 1;
@@ -581,13 +590,10 @@ namespace utils {
         };
         template <bool MakeNode, bool Hint>
         struct insert_front_traverser : insert_traverser_base {
-            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) noexcept {
+            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) {
                 const typename node::pointer nd = *info;
                 if (nd->left) return left;
-                if constexpr (MakeNode) {
-                    auto& m_base = const_cast<order_statistic_tree&>(base);
-                    this->inserted = Hint ? m_base.make_node(nd, this->hint) : m_base.make_node(nd);
-                }
+                this->template prepare<MakeNode, Hint>(base, nd);
                 nd->left = this->inserted;
                 nd->left_size = 1;
                 nd->balance -= 1;
@@ -596,13 +602,10 @@ namespace utils {
         };
         template <bool MakeNode, bool Hint>
         struct insert_back_traverser : insert_traverser_base {
-            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) noexcept {
+            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) {
                 const typename node::pointer nd = *info;
                 if (nd->right) return right;
-                if constexpr (MakeNode) {
-                    auto& m_base = const_cast<order_statistic_tree&>(base);
-                    this->inserted = Hint ? m_base.make_node(*nd, this->hint) : m_base.make_node(*nd);
-                }
+                this->template prepare<MakeNode, Hint>(base, nd);
                 nd->right = this->inserted;
                 nd->balance += 1;
                 return stop;
@@ -1137,14 +1140,16 @@ namespace utils {
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
         template <typename Self>
-        constexpr auto& front(this Self&& self) noexcept { return *self.begin(); }
+        constexpr follow_t<Self, T&>& front(this Self&& self) noexcept { return *self.begin(); }
         /// @brief Returns a reference to the value stored in the last element of the container.
         ///
         /// The behavior is undefined if the container is empty.
         /// <h3>Time Complexity</h3>
         /// Constant.
         template <typename Self>
-        constexpr auto& back(this Self&& self) noexcept { return *self.end(); }
+        constexpr follow_t<Self, T&>& back(this Self&& self) noexcept {
+            return self.end_->left ? self.end_->left->get_value() : self.end_->parent->get_value();
+        }
         /// @defgroup order_statistic_treebegin utils::order_statistic_tree::begin, utils::order_statistic_tree::cbegin
         /// @brief Returns an iterator to the first element of the container.
         /// <h3>Time Complexity</h3>
@@ -1194,7 +1199,7 @@ namespace utils {
 
         template <typename Self>
         constexpr auto rend(this Self&& self) noexcept { return std::reverse_iterator(self.begin()); }
-        constexpr const_iterator crend() const noexcept { return rend(); }
+        constexpr reverse_const_iterator crend() const noexcept { return rend(); }
         /// @}
         /// @brief Checks if the container has no elements.
         ///
@@ -1219,7 +1224,8 @@ namespace utils {
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
         constexpr size_type max_size() const noexcept {
             typename node::allocator_type node_alloc(alloc_);
-            return std::max<size_type>(node::allocator_traits::max_size(node_alloc, -2));
+            return std::min<size_type>(
+                node::allocator_traits::max_size(node_alloc), (size_type{1} << size_type_bits) - 1);
         }
     private:
         constexpr size_type do_height(node::pointer nd) const noexcept {
@@ -1301,13 +1307,17 @@ namespace utils {
         /// @{
         // (1)
         template <typename... Args>
-        requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
+        requires (
+            !std::convertible_to<Args...[0]&&, size_type> && !std::convertible_to<Args...[0]&&, const_iterator> &&
+            emplace_constructible_into<order_statistic_tree, Args&&...>)
         constexpr iterator emplace(Args&&... args) {
             return do_emplace_back(nullptr, std::forward<Args>(args)...);
         }
         // (2)
         template <typename... Args>
-        requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
+        requires (
+            !std::convertible_to<Args...[0]&&, size_type> && !std::convertible_to<Args...[0]&&, const_iterator> &&
+            emplace_constructible_into<order_statistic_tree, Args&&...>)
         constexpr iterator emplace_hint(const_iterator hint, Args&&... args) {
             return do_emplace_back(hint.get(), std::forward<Args>(args)...);
         }
@@ -1458,8 +1468,8 @@ namespace utils {
             using IT = insert_traverser<false, false>;
             if (nh.empty()) return end();
             graph_traverser_composition tr(
-                fp::tuple(rank_traverser(rank), IT({.inserted = nh.nd_})),
-                fp::tuple(IT::transition, identity_transition()));
+                fp::make_tuple(rank_traverser(rank), IT({.inserted = nh.nd_})),
+                fp::make_tuple(IT::transition, identity_transition()));
             do_traverse(tr, insert_strategy(), root_);
             nh.make_empty();
             return iterator(get<1>(tr).first.inserted);
@@ -1469,8 +1479,8 @@ namespace utils {
             using IT = insert_traverser<false, false>;
             if (nh.empty()) return end();
             graph_traverser_composition tr(
-                fp::tuple(constant<stop>(), IT({.inserted = nh.nd_})),
-                fp::tuple(IT::transition, identity_transition()));
+                fp::make_tuple(constant<stop>(), IT({.inserted = nh.nd_})),
+                fp::make_tuple(IT::transition, identity_transition()));
             do_traverse_through(tr, insert_strategy(), pos.get());
             nh.make_empty();
             return iterator(get<1>(tr).first.inserted);
@@ -1535,7 +1545,7 @@ namespace utils {
         requires (emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
         constexpr void prepend_range(R&& values) {
             using std::swap;
-            order_statistic_tree l(std::forward<R>(values));
+            order_statistic_tree l(std::from_range, std::forward<R>(values));
             l.merge(*this);
             do_swap(l);
         }
@@ -1605,17 +1615,17 @@ namespace utils {
         ///
         /// The behavior is undefined if `rank >= size()`.
         constexpr iterator erase(size_type rank) {
-            const auto [replaced, extracted] = do_extract(rank);
-            destroy_node(extracted);
-            return iterator(*replaced);
+            destroy_node(do_extract(rank).extracted);
+            return iterator(do_find(rank));
         }
         /// @brief Removes the element at `pos`.
         ///
         /// The behavior is undefined if `pos == end()`.
         constexpr iterator erase(const_iterator pos) {
-            const auto [replaced, extracted] = do_extract(pos.get());
-            destroy_node(extracted);
-            return iterator(*replaced);
+            iterator next(pos.get());
+            ++next;
+            destroy_node(do_extract(pos.get()).extracted);;
+            return next;
         }
         /// @brief Removes the elements inside the given range.
         /// 
@@ -1676,9 +1686,9 @@ namespace utils {
             const auto& [pivot, h, l, lh, r, rh] = split_result;
             const typename node::pointer end = end_;
             root_ = l;
-            allocator_traits::destroy(alloc_, std::addressof(pivot->get_value()));
-            do_traverse(insert_back_traverser({.inserted = end}), insert_strategy(), root_);
             end_ = pivot;
+            allocator_traits::destroy(alloc_, std::addressof(end_->get_value()));
+            do_traverse(insert_back_traverser<false, false>({.inserted = end_}), insert_strategy(), root_);
             return {r, end, alloc_};
         }
         constexpr void do_merge(order_statistic_tree& other, const split_strategy::result_type& split_result) noexcept {
@@ -1830,7 +1840,7 @@ namespace utils {
         // (2)
         template <graph_traverser<order_statistic_tree> TR, graph_strategy<order_statistic_tree> S>
         constexpr std::remove_cvref_t<S>::result_type traverse(TR&& traverser, S&& strategy, const_iterator pos) const {
-            return do_traverse_through<true>(std::forward<TR>(traverser), std::forward<S>(strategy), pos);
+            return do_traverse_through<true>(std::forward<TR>(traverser), std::forward<S>(strategy), pos.get());
         }
         /// @}
         /// @brief Returns a functor for comparing ranks.

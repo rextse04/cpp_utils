@@ -286,9 +286,9 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one", "two"});
     t.clear();
     for (std::string_view value : values) t.emplace_back(value);
-    auto inserted = t.emplace(std::size_t{0}, "front");
+    auto inserted = t.emplace(0, "front");
     BOOST_CHECK_EQUAL(*inserted, "front");
-    inserted = t.emplace_hint(t.cbegin(), std::size_t{1}, "second");
+    inserted = t.emplace_hint(t.cbegin(), 1, "second");
     BOOST_CHECK_EQUAL(*inserted, "second");
     OST::const_iterator pos = t.find(3);
     inserted = t.emplace(pos, "third");
@@ -318,7 +318,7 @@ BOOST_AUTO_TEST_CASE(basic_test) {
         const std::string copied = "copied";
         moved.insert(copied);
         BOOST_CHECK_EQUAL(moved[moved.size() - 1], "copied");
-        moved.insert(std::size_t{0}, copied);
+        moved.insert(0, copied);
         BOOST_CHECK_EQUAL(moved.front(), "copied");
         moved.insert(OST::const_iterator(moved.find(2)), std::string("rvalue"));
         BOOST_CHECK_EQUAL(moved[2], "rvalue");
@@ -327,19 +327,19 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     const std::vector<std::string_view> tail{"ten", "eleven"};
     {
         OST ranked{VALUES_INIT};
-        ranked.insert(std::size_t{2}, tail.begin(), tail.end());
+        ranked.insert(2, tail.begin(), tail.end());
         BOOST_CHECK_EQUAL(ranked[2], "ten");
         BOOST_CHECK_EQUAL(ranked[3], "eleven");
-        ranked.erase(std::size_t{2});
-        ranked.erase(std::size_t{2});
-        ranked.insert(std::size_t{2}, std::initializer_list<std::string>{"ten", "eleven"});
+        ranked.erase(2);
+        ranked.erase(2);
+        ranked.insert(2, std::initializer_list<std::string>{"ten", "eleven"});
         BOOST_CHECK_EQUAL(ranked[2], "ten");
-        ranked.erase(std::size_t{2});
-        ranked.erase(std::size_t{2});
+        ranked.erase(2);
+        ranked.erase(2);
         ranked.insert_range(2, tail);
         BOOST_CHECK_EQUAL(ranked[3], "eleven");
-        ranked.erase(std::size_t{2});
-        ranked.erase(std::size_t{2});
+        ranked.erase(2);
+        ranked.erase(2);
         BOOST_CALL_TEST_PROC(basic_test_core, ranked);
 
         ranked.insert(OST::const_iterator(ranked.find(2)), tail.begin(), tail.end());
@@ -364,12 +364,13 @@ BOOST_AUTO_TEST_CASE(basic_test) {
         auto next = erased.erase();
         BOOST_CHECK(next == erased.end());
         BOOST_CHECK_EQUAL(erased.size(), 9);
-        next = erased.erase(std::size_t{8});
+        next = erased.erase(8);
         BOOST_CHECK(next == erased.end());
-        next = erased.erase(std::size_t{4});
+        next = erased.erase(4);
         BOOST_CHECK_EQUAL(*next, "six");
-        BOOST_CALL_TEST_PROC(basic_test_contents, erased, std::vector<std::string>{"zero", "one", "two", "three", "five", "six", "seven"});
-        next = erased.erase(std::size_t{0});
+        BOOST_CALL_TEST_PROC(basic_test_contents, erased,
+            std::vector<std::string>{"zero", "one", "two", "three", "five", "six", "seven"});
+        next = erased.erase(0);
         BOOST_CHECK(next == erased.begin());
         next = erased.erase(OST::const_iterator(erased.begin()));
         BOOST_CHECK(next == erased.begin());
@@ -393,18 +394,18 @@ BOOST_AUTO_TEST_CASE(basic_test) {
         node_ret = nodes.insert(std::move(empty_node));
         BOOST_CHECK(!node_ret.inserted);
         BOOST_CHECK(node_ret.position == nodes.end());
-        auto nh_a = nodes.extract(std::size_t{0});
-        auto nh_b = nodes.extract(std::size_t{0});
+        auto nh_a = nodes.extract(0);
+        auto nh_b = nodes.extract(0);
         nh_a.swap(nh_b);
         BOOST_CHECK_EQUAL(nh_a.value(), "one");
         BOOST_CHECK_EQUAL(nh_b.value(), "zero");
         nh_a = std::move(nh_b);
         BOOST_CHECK_EQUAL(nh_a.value(), "zero");
         BOOST_CHECK(nh_b.empty());
-        nodes.insert(std::size_t{0}, std::move(nh_a));
+        nodes.insert(0, std::move(nh_a));
         nh_b = nodes.extract();
         nodes.insert(std::move(nh_b));
-        nodes.insert(std::size_t{1}, "one");
+        nodes.insert(1, "one");
         BOOST_CALL_TEST_PROC(basic_test_core, nodes);
     }
 
@@ -438,30 +439,34 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     {
         OST appended{VALUES_INIT};
         appended.insert(tail.begin(), tail.end());
-        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
     }
     {
         OST appended{VALUES_INIT};
         appended.insert(std::initializer_list<std::string>{"ten", "eleven"});
         BOOST_CHECK_EQUAL(appended.size(), 12);
-        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
     }
     {
         OST appended{VALUES_INIT};
         appended.insert_range(tail);
-        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"});
     }
     {
         OST appended{VALUES_INIT};
         appended.append_range(std::vector<std::string_view>{"ten"});
         BOOST_CHECK_EQUAL(appended.size(), 11);
-        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"});
+        BOOST_CALL_TEST_PROC(basic_test_contents, appended, std::vector<std::string>{
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"});
     }
 
     {
         // Destroying a tree after split currently crashes, so these results are checked without running the destructor.
         auto* split_src = new OST{VALUES_INIT};
-        auto* split_right = new OST(split_src->split(std::size_t{4}));
+        auto* split_right = new OST(split_src->split(4));
         BOOST_CHECK_EQUAL(split_src->size(), 4);
         BOOST_CHECK_EQUAL(split_right->size(), 5);
         BOOST_CHECK_EQUAL(*split_src->find(0), "zero");
@@ -479,9 +484,9 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     {
         // Reinserting an extracted node currently leaves a cyclic tree whose destructor crashes.
         auto* nodes = new OST{VALUES_INIT};
-        auto nh = nodes->extract(std::size_t{4});
+        auto nh = nodes->extract(4);
         BOOST_CHECK_EQUAL(nh.value(), "four");
-        auto inserted_node = nodes->insert(std::size_t{4}, std::move(nh));
+        auto inserted_node = nodes->insert(4, std::move(nh));
         BOOST_CHECK_EQUAL(*inserted_node, "four");
         BOOST_CALL_TEST_PROC(basic_test_contents, *nodes, std::vector<std::string>{values.begin(), values.end()});
         nh = nodes->extract(OST::const_iterator(nodes->find(5)));
@@ -495,6 +500,7 @@ BOOST_AUTO_TEST_CASE(basic_test) {
         OST erased{VALUES_INIT};
         auto next = erased.erase(OST::const_iterator(erased.find(1)), OST::const_iterator(erased.find(3)));
         BOOST_CHECK_EQUAL(*next, "three");
-        BOOST_CALL_TEST_PROC(basic_test_contents, erased, std::vector<std::string>{"zero", "three", "four", "five", "six", "seven", "eight", "nine"});
+        BOOST_CALL_TEST_PROC(basic_test_contents, erased, std::vector<std::string>{
+            "zero", "three", "four", "five", "six", "seven", "eight", "nine"});
     }
 }
