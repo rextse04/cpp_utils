@@ -53,7 +53,9 @@ namespace utils::detail::test {
                 if (!nd) continue;
                 BOOST_TEST_CONTEXT("rank = " << info.rank) {
                     BOOST_CHECK_EQUAL(nd->left_size, info.left_size);
-                    BOOST_CHECK_EQUAL(nd->balance, static_cast<std::ptrdiff_t>(info.right_height - info.left_height));
+                    const std::ptrdiff_t balance = info.right_height - info.left_height;
+                    BOOST_CHECK_EQUAL(nd->balance, balance);
+                    BOOST_CHECK_GE(balance, -1); BOOST_CHECK_LE(balance, 1);
                     if (nd->left) BOOST_CHECK_EQUAL(nd->left->parent, nd);
                     if (nd->right) BOOST_CHECK_EQUAL(nd->right->parent, nd);
                 }
@@ -153,4 +155,13 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, u);
     t.insert(2, values.begin() + 2, values.begin() + 6);
     BOOST_CALL_TEST_PROC(basic_test_core, t);
+    {
+        OST u2 = u;
+        t = std::move(u2);
+    }
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    t.insert(2, "four");
+    t.insert(4, "five");
+    t.insert(t.find(2), "three");
+    t.insert(t.find(2), "two");
 }

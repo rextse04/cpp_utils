@@ -195,7 +195,7 @@ namespace utils {
             template <std::convertible_to<Base> P>
             constexpr iterator_base(iterator_base<P> it) noexcept : nd_(it.get()) {}
 
-            constexpr Base get() const noexcept { return nd_; }
+            constexpr node::pointer get() const noexcept { return nd_; }
 
             constexpr reference operator*() const noexcept { return nd_->get_value(); }
             constexpr pointer operator->() const noexcept { return std::addressof(nd_->get_value()); }
@@ -338,6 +338,13 @@ namespace utils {
             **og = *extracted;
             if ((*og)->left) (*og)->left->parent = *og;
             if ((*og)->right) (*og)->right->parent = *og;
+        }
+        template <bool End = false>
+        static constexpr void make_leaf(node::pointer nd) noexcept {
+            nd->left = nullptr;
+            if constexpr (!End) nd->right = nullptr;
+            nd->left_size = 0;
+            nd->balance = 0;
         }
         constexpr auto ptr_to(this auto&& self, node::pointer nd, traverse_direction_type& dir) noexcept {
             if (nd == self.root_) return std::addressof(self.root_);
@@ -484,16 +491,15 @@ namespace utils {
             if (y->balance == 0) {
                 x->balance = 0 * dir;
                 z->balance = 0 * dir;
-                return -1;
             } else if (y->balance > 0) {
                 x->balance = -1 * dir;
                 z->balance = 0 * dir;
-                return -1;
             } else {
                 x->balance = 0 * dir;
                 z->balance = 1 * dir;
-                return -1;
             }
+            y->balance = 0;
+            return -1;
         }
         // returns change in height compared to before rebalancing (after applying change)
         static constexpr difference_type rebalance(node::pointer& root, difference_type change) noexcept {
@@ -562,7 +568,8 @@ namespace utils {
                 }
                 insert_traverser_base& self = get<Idx>(trc).first;
                 if constexpr (MakeNode) {
-                    self.inserted = Hint ? base.make_node(nd, self.hint) : base.make_node(nd);
+                    auto& m_base = const_cast<order_statistic_tree&>(base);
+                    self.inserted = Hint ? m_base.make_node(nd, self.hint) : m_base.make_node(nd);
                 }
                 nd->left = self.inserted;
                 nd->left_size = 1;
@@ -781,7 +788,7 @@ namespace utils {
             return {root, max};
         }
         constexpr std::pair<typename node::pointer, typename node::pointer> build_from_other(
-            node::const_pointer root, auto&& cast, node::pointer parent = nullptr) {
+            node::pointer root, auto&& cast, node::pointer parent = nullptr) {
             if (!root) return {nullptr, parent};
             const typename node::pointer m = make_node(parent);
             const auto [l, _] =
@@ -1027,11 +1034,7 @@ namespace utils {
                 other.alloc_ = std::move(old_alloc);
                 do_swap(other);
             } else if (alloc_ != other.alloc_) {
-                const auto [root, end] =
-                    build_from_other(other.root_, other.end_, cast<T&&>());
-                clear();
-                root_ = root;
-                end_ = end;
+                do_assign(std::move(other), cast<T&&>());
                 return *this;
             } else {
                 clear();
@@ -1242,9 +1245,7 @@ namespace utils {
             nd->balance = end_->balance + 1;
             (end_ == root_ ? root_ : end_->parent->right) = nd;
             end_->parent = nd;
-            end_->left = nullptr;
-            end_->left_size = 0;
-            end_->balance = 0;
+            make_leaf<true>(end_);
             do_traverse_spine(insert_strategy(), !nd->left, nd, root_);
         }
         template <typename H, typename... Args>
@@ -1548,9 +1549,7 @@ namespace utils {
             difference_type dh;
             if (end_->left) {
                 extracted = end_->left;
-                end_->left = nullptr;
-                end_->left_size = 0;
-                end_->balance = 0;
+                make_leaf<true>(end_);
                 dh = -1;
             } else {
                 extracted = end_->parent;
@@ -1687,8 +1686,7 @@ namespace utils {
             root_ = do_join(other.end_, l, root_, std::max(oh, rh) + dh - lh).first;
             do_extract(other.end_);
             other.root_ = other.end_;
-            other.end_->left = nullptr;
-            other.end_->right = nullptr;
+            make_leaf<true>(other.end_);
         }
     public:
         /// @defgroup order_statistic_treesplit utils::order_statistic_tree::split
@@ -1745,8 +1743,7 @@ namespace utils {
             do_extract(end_);
             swap(end_, other.end_);
             other.root_ = other.end_;
-            other.end_->left = nullptr;
-            other.end_->right = nullptr;
+            make_leaf<true>(other.end_);
         }
         /// @brief Merges with `other` before the element at the specified `rank`.
         ///
