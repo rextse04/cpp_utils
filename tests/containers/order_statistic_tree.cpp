@@ -161,8 +161,16 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     }
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
     t.insert(2, "four");
-    t.insert(4, "five");
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    BOOST_CALL_TEST_PROC(basic_test_element_check, t, 2, "four");
+    t.insert(3, "five");
+    BOOST_CALL_TEST_PROC(basic_test_element_check, t, 3, "five");
     t.insert(t.find(2), "three");
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    BOOST_CALL_TEST_PROC(basic_test_element_check, t, 2, "three");
     t.insert(t.find(2), "two");
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    BOOST_CALL_TEST_PROC(basic_test_element_check, t, 2, "two");
     BOOST_CALL_TEST_PROC(basic_test_core, t);
+    BOOST_CALL_TEST_PROC(basic_test_clear, t);
 }

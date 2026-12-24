@@ -391,11 +391,12 @@ namespace utils {
             traverse_direction_type parent_dir;
             auto info = self.ptr_to(nd, parent_dir);
             const node_info* const info_ptr = std::addressof(info);
+            typename node::pointer parent = nd->parent;
             R result = self.template do_traverse<Safe>(traverser, strategy, *info);
-            while (nd != self.root_) {
+            while (info != std::addressof(self.root_)) {
                 const traverse_direction_type dir = parent_dir;
-                nd = nd->parent;
-                info = self.ptr_to(nd, parent_dir);
+                info = self.ptr_to(parent, parent_dir);
+                parent = parent->parent;
                 switch (dir) {
                     case left: {
                         result = strategy(self, info_ptr, std::addressof(dir), std::addressof(result), nullptr);
