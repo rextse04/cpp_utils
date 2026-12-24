@@ -546,11 +546,12 @@ namespace utils {
         };
         template <bool MakeNode, bool Hint>
         struct insert_traverser : insert_traverser_base {
-            constexpr traverse_direction_type operator()(order_statistic_tree& base, node_info info) noexcept {
+            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) noexcept {
                 const typename node::pointer nd = *info;
                 if (nd->right) return right;
                 if constexpr (MakeNode) {
-                    this->inserted =  Hint ? base.make_node(nd, this->hint) : base.make_node(nd);
+                    auto& m_base = const_cast<order_statistic_tree&>(base);
+                    this->inserted =  Hint ? m_base.make_node(nd, this->hint) : m_base.make_node(nd);
                 }
                 nd->right = this->inserted;
                 nd->balance += 1;
@@ -579,11 +580,12 @@ namespace utils {
         };
         template <bool MakeNode, bool Hint>
         struct insert_front_traverser : insert_traverser_base {
-            constexpr traverse_direction_type operator()(order_statistic_tree& base, node_info info) noexcept {
+            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) noexcept {
                 const typename node::pointer nd = *info;
                 if (nd->left) return left;
                 if constexpr (MakeNode) {
-                    this->inserted = Hint ? base.make_node(nd, this->hint) : base.make_node(nd);
+                    auto& m_base = const_cast<order_statistic_tree&>(base);
+                    this->inserted = Hint ? m_base.make_node(nd, this->hint) : m_base.make_node(nd);
                 }
                 nd->left = this->inserted;
                 nd->left_size = 1;
@@ -593,11 +595,12 @@ namespace utils {
         };
         template <bool MakeNode, bool Hint>
         struct insert_back_traverser : insert_traverser_base {
-            constexpr traverse_direction_type operator()(order_statistic_tree& base, node_info info) noexcept {
+            constexpr traverse_direction_type operator()(const order_statistic_tree& base, node_info info) noexcept {
                 const typename node::pointer nd = *info;
                 if (nd->right) return right;
                 if constexpr (MakeNode) {
-                    this->inserted = Hint ? base.make_node(*nd, this->hint) : base.make_node(*nd);
+                    auto& m_base = const_cast<order_statistic_tree&>(base);
+                    this->inserted = Hint ? m_base.make_node(*nd, this->hint) : m_base.make_node(*nd);
                 }
                 nd->right = this->inserted;
                 nd->balance += 1;

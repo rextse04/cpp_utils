@@ -164,4 +164,5 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     t.insert(4, "five");
     t.insert(t.find(2), "three");
     t.insert(t.find(2), "two");
+    BOOST_CALL_TEST_PROC(basic_test_core, t);
 }
