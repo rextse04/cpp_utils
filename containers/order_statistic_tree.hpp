@@ -405,20 +405,25 @@ namespace utils {
         }
         // strategy cannot depend on dir
         template <typename Self, typename S, typename R = std::remove_cvref_t<S>::result_type>
-        constexpr R do_traverse_right_spine(this Self&& self, S&& strategy, std::type_identity_t<R> nd_result,
-            node::pointer nd, follow_t<Self, typename node::pointer&> root) {
+        constexpr R do_traverse_spine(this Self&& self, S&& strategy, std::type_identity_t<R> nd_result,
+            node::pointer nd, follow_t<Self, typename node::pointer&> root, bool right = true) {
             if (nd == root) return nd_result;
             node_info info = std::addressof(nd);
             const node_info* const info_ptr = std::addressof(info);
             typename node::pointer parent;
+            const auto next = [&]() -> R {
+                return right
+                    ? strategy(self, info_ptr, nullptr, nullptr, std::addressof(nd_result))
+                    : strategy(self, info_ptr, nullptr, std::addressof(nd_result), nullptr);
+            };
             while (true) {
                 parent = (*info)->parent;
                 if (parent == root) {
                     info = std::addressof(root);
-                    return strategy(self, info_ptr, nullptr, nullptr, std::addressof(nd_result));
+                    return next();
                 } else {
-                    info = std::addressof(parent->parent->right);
-                    nd_result = strategy(self, info_ptr, nullptr, nullptr, std::addressof(nd_result));
+                    info = std::addressof(right ? parent->parent->right : parent->parent->left);
+                    nd_result = next();
                 }
             }
         }
@@ -670,17 +675,19 @@ namespace utils {
         struct rebalance_strategy {
             using result_type = difference_type;
 
+            const difference_type dz = Delta; // change in size
+
             /* static constexpr void prepare(const order_statistic_tree&, node_info info, traverse_direction_type dir) noexcept {
                 if (dir == left) (*info)->left_size += Delta;
             }*/
             template <typename D, typename L, typename R>
-            static constexpr result_type operator()(const order_statistic_tree&, const node_info* info, D, L left, R right) noexcept {
+            constexpr result_type operator()(const order_statistic_tree&, const node_info* info, D, L left, R right) const noexcept {
                 typename node::pointer& nd = *const_cast<node::pointer*>(*info);
                 if constexpr (std::is_null_pointer_v<L> && std::is_null_pointer_v<R>) {
                     if constexpr (Delta > 0) return nd->balance == 0 ? 0 : Delta;
                     else return Delta;
                 } else if constexpr (std::is_null_pointer_v<R>) {
-                    nd->left_size += Delta;
+                    nd->left_size += dz;
                     const difference_type dh = Delta == 1
                         ? (nd->balance <= 0 ? *left : 0)
                         : (nd->balance < 0 ? *left : 0);
@@ -767,7 +774,7 @@ namespace utils {
                     const typename node::pointer new_max = max->right = make_node(max);
                     allocator_traits::construct(alloc_, reinterpret_cast<T*>(max->right->value), *it);
                     max->balance += 1;
-                    do_traverse_right_spine(insert_strategy(), !max->left, max, root);
+                    do_traverse_spine(insert_strategy(), !max->left, max, root);
                     max = new_max;
                 }
             }
@@ -831,18 +838,18 @@ namespace utils {
         constexpr auto do_join(node::pointer pivot, node::pointer left, node::pointer right, difference_type balance) const noexcept
         -> std::pair<typename node::pointer, difference_type> {
             using dir_ptr = node::pointer node::*;
-            typename node::pointer joined, child;
+            typename node::pointer joined, consumed;
             dir_ptr lp, rp;
             difference_type dir;
             if (balance >= 0) {
                 joined = right;
-                child = left;
+                consumed = left;
                 lp = &node::left;
                 rp = &node::right;
                 dir = 1;
             } else {
                 joined = left;
-                child = right;
+                consumed = right;
                 lp = &node::right;
                 rp = &node::left;
                 dir = -1;
@@ -853,32 +860,15 @@ namespace utils {
                 nd = std::addressof((*nd)->*lp);
             }
             pivot->parent = *nd ? (*nd)->parent : nullptr;
-            pivot->*lp = child; if (child) child->parent = pivot;
+            pivot->*lp = consumed; if (consumed) consumed->parent = pivot;
             pivot->*rp = *nd; if (*nd) (*nd)->parent = pivot;
-            pivot->left_size = balance >= 0 ? (child ? child->left_size + 1 : 0) : do_size(*nd);
+            pivot->left_size = do_size(pivot->left);
             pivot->balance = balance;
             *nd = pivot;
-            difference_type dh = 1;
-            if (*nd != joined) {
-                const auto next = [&, info_ptr = std::addressof(nd)]() {
-                    if (balance >= 0) {
-                        dh = insert_strategy::operator()(*this, info_ptr, nullptr, std::addressof(dh), nullptr);
-                    } else {
-                        dh = insert_strategy::operator()(*this, info_ptr, nullptr, nullptr, std::addressof(dh));
-                    }
-                };
-                while (true) {
-                    if ((*nd)->parent == joined) {
-                        nd = std::addressof(joined);
-                        next();
-                        break;
-                    } else {
-                        nd = std::addressof((*nd)->parent->parent->*lp);
-                        next();
-                    }
-                }
-            }
-            return {joined, dh};
+            return {
+                joined,
+                do_traverse_spine(insert_strategy(do_size(consumed) + 1), 1, pivot, joined, balance < 0)
+            };
         }
         constexpr void do_swap(order_statistic_tree& other) noexcept {
             using std::swap;
@@ -888,7 +878,7 @@ namespace utils {
         // returns change in height
         constexpr difference_type extract_end() noexcept {
             replace_node(ptr_to_right_spine(end_), end_->left);
-            return do_traverse_right_spine(extract_strategy(), -1, end_, root_);
+            return do_traverse_spine(extract_strategy(), -1, end_, root_);
         }
 
         constexpr order_statistic_tree(node::pointer root, node::pointer end, const Allocator& alloc)
@@ -940,7 +930,7 @@ namespace utils {
             root_ = root;
             end_ = max->right = make_node(max);
             max->balance += 1;
-            do_traverse_right_spine(insert_strategy(), !max->left, max, root_);
+            do_traverse_spine(insert_strategy(), !max->left, max, root_);
         }
         // (6)
         constexpr order_statistic_tree(const order_statistic_tree& other)
@@ -1100,7 +1090,7 @@ namespace utils {
             do_clear(root_);
             max->right = end_; end_->parent = max;
             max->balance += 1;
-            do_traverse_right_spine(insert_strategy(), !max->left, max, root_ = root);
+            do_traverse_spine(insert_strategy(), !max->left, max, root_ = root);
         }
         /// @}
         /// @brief Returns a copy of the stored allocator.
@@ -1255,7 +1245,7 @@ namespace utils {
             end_->left = nullptr;
             end_->left_size = 0;
             end_->balance = 0;
-            do_traverse_right_spine(insert_strategy(), !nd->left, nd, root_);
+            do_traverse_spine(insert_strategy(), !nd->left, nd, root_);
         }
         template <typename H, typename... Args>
         constexpr iterator do_emplace_back(H hint, Args&&... args) {
@@ -1575,7 +1565,7 @@ namespace utils {
                     dh = -1;
                 }
             }
-            do_traverse_right_spine(extract_strategy(), dh, end_, root_);
+            do_traverse_spine(extract_strategy(), dh, end_, root_);
             return extracted;
         }
         constexpr extract_traverser_base do_extract(size_type rank) noexcept {
