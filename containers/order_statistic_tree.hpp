@@ -72,7 +72,7 @@ namespace utils {
             /// The balance factor is defined as the height of the left subtree subtracted from the height of the right subtree.
             difference_type balance : 2;
             /// @brief Storage for the value represented by the node.
-            std::byte value[sizeof(T)];
+            alignas(T) std::byte value[sizeof(T)];
 
             /// @brief The default constructor assigns default values to all data members except `value`.
             constexpr node() noexcept : parent(nullptr), left(nullptr), right(nullptr), left_size(0), balance(0) {}
@@ -1295,7 +1295,7 @@ namespace utils {
             typename node::allocator_type node_alloc(alloc_);
             typename node::pointer inserted = node::allocator_traits::allocate(node_alloc, 1,
                 std::is_null_pointer_v<H> ? end_ : hint);
-            // TODO: node not initialized
+            node::allocator_traits::construct(node_alloc, std::to_address(inserted));
             do_insert(inserted);
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
             return iterator(inserted);
