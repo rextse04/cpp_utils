@@ -1101,6 +1101,8 @@ namespace utils {
             return std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way);
         }
     };
+    /// @defgroup utilssegment_treectad Deduction Guides for utils::segment_tree
+    /// @{
     template <typename KeyContainer, typename MappedContainer,
         typename Key = KeyContainer::value_type, typename T = MappedContainer::value_type,
         typename Compare = std::less<Key>, typename Sum = std::plus<T>, typename Identity = value_initialize<T>,
@@ -1152,9 +1154,6 @@ namespace utils {
             using MappedContainer = std::vector<T, typename Traits::template rebind_alloc<T>>;
         };
     }
-    /// @defgroup utilssegment_treectad Deduction Guides for utils::segment_tree
-    /// @{
-
     template <typename Pairs, typename Allocator = std::allocator<int>,
         typename STT = detail::segment_tree_traits<ranges::iterator_t<Pairs>, Allocator>,
         typename Compare = STT::Compare, typename Sum = STT::Sum, typename Identity = STT::Identity>

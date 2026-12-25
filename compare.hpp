@@ -28,8 +28,13 @@ namespace utils {
     /// @brief A [<i>TypeTrait</i>](Trait.html) that
     /// deduces the result type of the <i>synth-three-way</i> functor for types `T` and `U`.
     /// @{
-    template <typename T, typename U = T>
-    struct synth_three_way_result {
+
+    /// @brief If a three-way comparison functor cannot be synthesized, the member type alia `type` is not provided.
+    template <typename T, typename U = T, typename = void>
+    struct synth_three_way_result {};
+    /// @brief Main specialization.
+    template <typename T, typename U>
+    struct synth_three_way_result<T, U, std::void_t<decltype(synth_three_way(std::declval<T&>(), std::declval<U&>()))>> {
         using type = decltype(synth_three_way(std::declval<T&>(), std::declval<U&>()));
     };
     template <typename T, typename U = T>
