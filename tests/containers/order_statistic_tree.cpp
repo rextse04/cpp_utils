@@ -504,3 +504,288 @@ BOOST_AUTO_TEST_CASE(basic_test) {
             "zero", "three", "four", "five", "six", "seven", "eight", "nine"});
     }
 }
+
+BOOST_AUTO_TEST_CASE(edge_self_assignment_test) {
+    {
+        OST empty;
+        empty = empty;
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, empty);
+        OST& empty_alias = empty;
+        empty = empty_alias;
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, empty);
+    }
+    {
+        OST one{"only"};
+        BOOST_CHECK(&(one = one) == &one);
+        BOOST_CALL_TEST_PROC(basic_test_contents, one, std::vector<std::string>{"only"});
+        BOOST_CHECK_EQUAL(one.front(), "only");
+        BOOST_CHECK_EQUAL(one.back(), "only");
+    }
+    {
+        OST t{VALUES_INIT};
+        BOOST_CHECK(&(t = t) == &t);
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        OST& alias = t;
+        t = alias;
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        t.erase(OST::const_iterator(t.find(9)));
+        t = t;
+        BOOST_CHECK_EQUAL(t.size(), 9);
+        BOOST_CHECK_EQUAL(t.back(), "eight");
+        BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    }
+    {
+        OST t{VALUES_INIT};
+        OST* self = &t;
+        t = std::move(*self);
+        BOOST_CHECK_EQUAL(t.empty(), t.size() == 0);
+        BOOST_CHECK_EQUAL(t.begin() == t.end(), t.empty());
+        if (!t.empty()) BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+        t = OST{"reused"};
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"reused"});
+    }
+    {
+        OST t{VALUES_INIT};
+        const OST source{VALUES_INIT};
+        t = source;
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        BOOST_CALL_TEST_PROC(basic_test_core, source);
+        OST moved{VALUES_INIT};
+        t = std::move(moved);
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, moved);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(edge_empty_test) {
+    const std::vector<std::string> empty;
+    {
+        const OST from_iter(empty.begin(), empty.end());
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, from_iter);
+        const OST from_list(std::initializer_list<std::string>{});
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, from_list);
+        const OST from_range(std::from_range, empty);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, from_range);
+    }
+    {
+        OST t{VALUES_INIT};
+        t.assign(empty.begin(), empty.end());
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        t = {VALUES_INIT};
+        t.assign(0, "same");
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        t = {VALUES_INIT};
+        t.assign(std::initializer_list<std::string>{});
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        t = {VALUES_INIT};
+        t.assign_range(empty);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        t = {VALUES_INIT};
+        t = std::initializer_list<std::string>{};
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+    }
+    {
+        OST t{VALUES_INIT};
+        t.insert(empty.begin(), empty.end());
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        t.insert(0, empty.begin(), empty.end());
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        t.insert_range(empty);
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        t.prepend_range(empty);
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+        t.append_range(empty);
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+    }
+    {
+        OST t;
+        t.clear();
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        OST other;
+        t.merge(other);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, other);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(edge_boundary_test) {
+    {
+        OST t{"only"};
+        BOOST_CHECK_EQUAL(t.front(), "only");
+        BOOST_CHECK_EQUAL(t.back(), "only");
+        BOOST_CHECK_EQUAL(t[0], "only");
+        BOOST_CHECK(t.upper_bound(0) == t.end());
+        BOOST_CHECK(t.lower_bound(1) == t.end());
+        auto it = t.end();
+        BOOST_CHECK_EQUAL(*--it, "only");
+        BOOST_CHECK(++it == t.end());
+        BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    }
+    {
+        OST t{"only"};
+        auto next = t.erase();
+        BOOST_CHECK(next == t.end());
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+    }
+    {
+        OST t{"only"};
+        t.pop_back();
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        t.emplace_back("only");
+        t.pop_front();
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+    }
+    {
+        OST t{"zero", "one"};
+        auto nh = t.extract();
+        BOOST_CHECK_EQUAL(nh.value(), "one");
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero"});
+        t.insert(std::move(nh));
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one"});
+    }
+    {
+        OST t{"only"};
+        auto nh = t.extract();
+        BOOST_CHECK_EQUAL(nh.value(), "only");
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        auto inserted = t.insert(std::move(nh));
+        BOOST_CHECK(inserted.inserted);
+        BOOST_CHECK_EQUAL(*inserted.position, "only");
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"only"});
+    }
+    {
+        OST t{"only"};
+        auto nh = t.extract(0);
+        BOOST_CHECK_EQUAL(nh.value(), "only");
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        t.insert(0, std::move(nh));
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"only"});
+    }
+    {
+        OST t{"one"};
+        t.insert(0, "zero");
+        t.insert(t.size(), "two");
+        t.insert(t.end(), "three");
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one", "two", "three"});
+        BOOST_CHECK_EQUAL(t.back(), "three");
+        auto next = t.erase(0);
+        BOOST_CHECK_EQUAL(*next, "one");
+        next = t.erase(t.size() - 1);
+        BOOST_CHECK(next == t.end());
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"one", "two"});
+    }
+    {
+        OST t{VALUES_INIT};
+        BOOST_CHECK(t.upper_bound(values.size() - 1) == t.end());
+        BOOST_CHECK(t.lower_bound(values.size()) == t.end());
+        BOOST_CHECK(t.find(values.size()) == t.end());
+        auto it = t.end();
+        BOOST_CHECK_EQUAL(*--it, "nine");
+        auto noop = t.erase(t.begin(), t.begin());
+        BOOST_CHECK(noop == t.begin());
+        noop = t.erase(t.end(), t.end());
+        BOOST_CHECK(noop == t.end());
+        BOOST_CALL_TEST_PROC(basic_test_core, t);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(edge_split_merge_test) {
+    {
+        OST t{VALUES_INIT};
+        OST right = t.split(0);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        BOOST_CHECK_EQUAL(right.size(), 9);
+        BOOST_CHECK_EQUAL(*right.find(0), "one");
+        BOOST_CHECK_EQUAL(*right.find(8), "nine");
+        BOOST_CALL_TEST_PROC(OSTT::check_invariants, right);
+    }
+    {
+        OST t{VALUES_INIT};
+        OST right = t.split(t.size() - 1);
+        BOOST_CHECK_EQUAL(t.size(), 9);
+        BOOST_CHECK_EQUAL(*t.find(8), "eight");
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, right);
+        BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    }
+    {
+        OST t{"only"};
+        OST right = t.split(OST::const_iterator(t.begin()));
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, right);
+    }
+    {
+        OST t{VALUES_INIT};
+        OST right = t.split(t.begin());
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        BOOST_CHECK_EQUAL(right.size(), 9);
+        BOOST_CHECK_EQUAL(right.front(), "one");
+        BOOST_CHECK_EQUAL(right.back(), "nine");
+    }
+    {
+        OST empty;
+        OST other{"zero", "one"};
+        empty.merge(other);
+        BOOST_CALL_TEST_PROC(basic_test_contents, empty, std::vector<std::string>{"zero", "one"});
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, other);
+    }
+    {
+        OST t{"zero", "one"};
+        OST empty;
+        t.merge(empty);
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one"});
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, empty);
+        t.merge(0, empty);
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one"});
+        t.merge(t.size(), empty);
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one"});
+        t.merge(t.end(), empty);
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one"});
+    }
+    {
+        OST t{"one", "two"};
+        OST prefix{"zero"};
+        t.merge(0, prefix);
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one", "two"});
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, prefix);
+        OST suffix{"three"};
+        t.merge(t.size(), suffix);
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one", "two", "three"});
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, suffix);
+        OST tail{"four"};
+        t.merge(t.end(), tail);
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"zero", "one", "two", "three", "four"});
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, tail);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(edge_range_erase_test) {
+    {
+        OST t{VALUES_INIT};
+        auto next = t.erase(t.begin(), OST::const_iterator(t.find(2)));
+        BOOST_CHECK_EQUAL(*next, "two");
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{
+            "two", "three", "four", "five", "six", "seven", "eight", "nine"});
+    }
+    {
+        OST t{VALUES_INIT};
+        auto next = t.erase(OST::const_iterator(t.find(8)), t.end());
+        BOOST_CHECK(next == t.end());
+        BOOST_CHECK_EQUAL(t.size(), 8);
+        BOOST_CHECK_EQUAL(t.back(), "seven");
+        BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    }
+    {
+        OST t{VALUES_INIT};
+        auto next = t.erase(t.begin(), t.end());
+        BOOST_CHECK(next == t.end());
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+        t.emplace_back("again");
+        BOOST_CALL_TEST_PROC(basic_test_contents, t, std::vector<std::string>{"again"});
+    }
+    {
+        OST t{"only"};
+        auto next = t.erase(t.begin(), t.end());
+        BOOST_CHECK(next == t.end());
+        BOOST_CALL_TEST_PROC(basic_test_empty_check, t);
+    }
+}
