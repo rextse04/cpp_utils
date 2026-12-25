@@ -21,11 +21,11 @@ namespace utils::detail::test {
             std::size_t rank, left_size, right_size, size, left_height, right_height, height;
         };
         using report_type = std::unordered_map<OST::node::pointer, node_info>;
-        static void do_build_report(const OST& t, report_type& report, OST::node::pointer nd) {
-            if (!nd || report.contains(nd)) return;
+        static bool do_build_report(const OST& t, report_type& report, OST::node::pointer nd) {
+            if (!nd) return true;
+            if (report.contains(nd)) return false;
             report.emplace(nd, node_info{});
-            do_build_report(t, report, nd->left);
-            do_build_report(t, report, nd->right);
+            if (!do_build_report(t, report, nd->left) || !do_build_report(t, report, nd->right)) return false;
             node_info info;
             info.rank = 0;
             info.left_size = report[nd->left].size;
@@ -35,11 +35,12 @@ namespace utils::detail::test {
             info.right_height = report[nd->right].height;
             info.height = std::max(info.left_height, info.right_height) + 1;
             report[nd] = info;
+            return true;
         }
         static report_type build_report(const OST& t) {
             report_type report;
             report.emplace(nullptr, node_info{});
-            do_build_report(t, report, t.root_);
+            if (!do_build_report(t, report, t.root_)) return report;
             for (auto& [nd, info] : report) {
                 if (!nd) continue;
                 const auto parent_info_it = report.find(nd->parent);
@@ -54,6 +55,9 @@ namespace utils::detail::test {
         static std::string root_value(const OST& t) { return t.root_->get_value(); }
         static void check_invariants(const OST& t) {
             const report_type report = build_report(t);
+            const bool acyclic = report.contains(t.root_) && report.at(t.root_).size != 0;
+            BOOST_CHECK(acyclic);
+            if (!acyclic) return;
             BOOST_CHECK(report.contains(t.end_));
             BOOST_CHECK_EQUAL(t.height(), report.at(t.root_).height);
             for (const auto& [nd, info] : report) {
@@ -137,8 +141,8 @@ static void contents_check(const OST& t, const std::vector<std::string>& expecte
     }
     const bool reached_end = complete && it == t.end();
     BOOST_CHECK(reached_end);
-    if (reached_end && !expected.empty()) BOOST_CHECK_EQUAL(t.front(), expected.front());
-    if (reached_end) BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
+    if (!expected.empty() && !t.empty()) BOOST_CHECK_EQUAL(t.front(), expected.front());
+    BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
 }
 struct stop_traverser {
     constexpr auto operator()(const OST&, OST::node_info) const noexcept {
@@ -465,36 +469,28 @@ BOOST_AUTO_TEST_CASE(basic_test) {
     }
 
     {
-        // Destroying a tree after split currently crashes, so these results are checked without running the destructor.
-        auto* split_src = new OST{VALUES_INIT};
-        auto* split_right = new OST(split_src->split(4));
-        BOOST_CHECK_EQUAL(split_src->size(), 4);
-        BOOST_CHECK_EQUAL(split_right->size(), 5);
-        BOOST_CHECK_EQUAL(*split_src->find(0), "zero");
-        BOOST_CHECK_EQUAL(*split_src->find(3), "three");
-        BOOST_CHECK_EQUAL(*split_right->find(0), "five");
-        BOOST_CHECK_EQUAL(*split_right->find(4), "nine");
-        auto* split_src2 = new OST{VALUES_INIT};
-        auto* split_right2 = new OST(split_src2->split(OST::const_iterator(split_src2->find(4))));
-        BOOST_CHECK_EQUAL(split_src2->size(), 4);
-        BOOST_CHECK_EQUAL(split_right2->size(), 5);
-        BOOST_CHECK_EQUAL(*split_src2->find(0), "zero");
-        BOOST_CHECK_EQUAL(*split_right2->find(0), "five");
+        OST split_src{VALUES_INIT};
+        OST split_right = split_src.split(4);
+        BOOST_CALL_TEST_PROC(contents_check, split_src, std::vector<std::string>{"zero", "one", "two", "three"});
+        BOOST_CALL_TEST_PROC(contents_check, split_right, std::vector<std::string>{"five", "six", "seven", "eight", "nine"});
+        OST split_src2{VALUES_INIT};
+        OST split_right2 = split_src2.split(OST::const_iterator(split_src2.find(4)));
+        BOOST_CALL_TEST_PROC(contents_check, split_src2, std::vector<std::string>{"zero", "one", "two", "three"});
+        BOOST_CALL_TEST_PROC(contents_check, split_right2, std::vector<std::string>{"five", "six", "seven", "eight", "nine"});
     }
 
     {
-        // Reinserting an extracted node currently leaves a cyclic tree whose destructor crashes.
-        auto* nodes = new OST{VALUES_INIT};
-        auto nh = nodes->extract(4);
+        OST nodes{VALUES_INIT};
+        auto nh = nodes.extract(4);
         BOOST_CHECK_EQUAL(nh.value(), "four");
-        auto inserted_node = nodes->insert(4, std::move(nh));
+        auto inserted_node = nodes.insert(4, std::move(nh));
         BOOST_CHECK_EQUAL(*inserted_node, "four");
-        BOOST_CALL_TEST_PROC(contents_check, *nodes, std::vector<std::string>{values.begin(), values.end()});
-        nh = nodes->extract(OST::const_iterator(nodes->find(5)));
+        BOOST_CALL_TEST_PROC(contents_check, nodes, std::vector<std::string>{values.begin(), values.end()});
+        nh = nodes.extract(OST::const_iterator(nodes.find(5)));
         BOOST_CHECK_EQUAL(nh.value(), "five");
-        inserted_node = nodes->insert(OST::const_iterator(nodes->find(5)), std::move(nh));
+        inserted_node = nodes.insert(OST::const_iterator(nodes.find(5)), std::move(nh));
         BOOST_CHECK_EQUAL(*inserted_node, "five");
-        BOOST_CALL_TEST_PROC(contents_check, *nodes, std::vector<std::string>{values.begin(), values.end()});
+        BOOST_CALL_TEST_PROC(contents_check, nodes, std::vector<std::string>{values.begin(), values.end()});
     }
 
     {
@@ -696,18 +692,15 @@ BOOST_AUTO_TEST_CASE(edge_split_merge_test) {
         OST t{VALUES_INIT};
         OST right = t.split(0);
         BOOST_CALL_TEST_PROC(empty_check, t);
-        BOOST_CHECK_EQUAL(right.size(), 9);
-        BOOST_CHECK_EQUAL(*right.find(0), "one");
-        BOOST_CHECK_EQUAL(*right.find(8), "nine");
-        BOOST_CALL_TEST_PROC(OSTT::check_invariants, right);
+        BOOST_CALL_TEST_PROC(contents_check, right, std::vector<std::string>{
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"});
     }
     {
         OST t{VALUES_INIT};
         OST right = t.split(t.size() - 1);
-        BOOST_CHECK_EQUAL(t.size(), 9);
-        BOOST_CHECK_EQUAL(*t.find(8), "eight");
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight"});
         BOOST_CALL_TEST_PROC(empty_check, right);
-        BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
     }
     {
         OST t{"only"};
@@ -719,9 +712,8 @@ BOOST_AUTO_TEST_CASE(edge_split_merge_test) {
         OST t{VALUES_INIT};
         OST right = t.split(t.begin());
         BOOST_CALL_TEST_PROC(empty_check, t);
-        BOOST_CHECK_EQUAL(right.size(), 9);
-        BOOST_CHECK_EQUAL(right.front(), "one");
-        BOOST_CHECK_EQUAL(right.back(), "nine");
+        BOOST_CALL_TEST_PROC(contents_check, right, std::vector<std::string>{
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"});
     }
     {
         OST empty;
