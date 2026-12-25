@@ -952,12 +952,16 @@ namespace utils {
         template <typename R>
         requires (emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
         constexpr order_statistic_tree(std::from_range_t, R&& values, const Allocator& alloc = Allocator()) : alloc_(alloc) {
-            const auto [root, max] =
-                build_from_range(std::forward<R>(values));
-            root_ = root;
-            end_ = max->right = make_node(max);
-            max->balance += 1;
-            do_traverse_spine(insert_strategy(), !max->left, max, root_);
+            typename node::pointer max;
+            std::tie(root_, max) = build_from_range(std::forward<R>(values));
+            end_ = make_node(max);
+            if (root_) {
+                max->right = end_;
+                max->balance += 1;
+                do_traverse_spine(insert_strategy(), !max->left, max, root_);
+            } else {
+                root_ = end_;
+            }
         }
         // (6)
         constexpr order_statistic_tree(const order_statistic_tree& other)
@@ -1111,9 +1115,15 @@ namespace utils {
                 build_from_range(std::forward<R>(values));
             detach_sentinel();
             do_clear(root_);
-            max->right = end_; end_->parent = max;
-            max->balance += 1;
-            do_traverse_spine(insert_strategy(), !max->left, max, root_ = root);
+            make_leaf<true>(end_);
+            end_->parent = max;
+            if (root) {
+                max->right = end_;
+                max->balance += 1;
+                do_traverse_spine(insert_strategy(), !max->left, max, root_ = root);
+            } else {
+                root_ = end_;
+            }
         }
         /// @}
         /// @brief Returns a copy of the stored allocator.
