@@ -863,11 +863,10 @@ namespace utils {
         constexpr auto do_join(node::pointer pivot, node::pointer left, node::pointer right, difference_type balance) const noexcept
         -> std::pair<typename node::pointer, difference_type> {
             using dir_ptr = node::pointer node::*;
-            const bool right_main = balance >= 0;
             typename node::pointer joined, consumed;
             dir_ptr lp, rp;
             difference_type dir;
-            if (right_main) {
+            if (balance >= 0) {
                 joined = right;
                 consumed = left;
                 lp = &node::left;
@@ -895,7 +894,7 @@ namespace utils {
             *nd = pivot;
             return {
                 joined,
-                do_traverse_spine(insert_strategy(do_size(consumed) + 1), 1, pivot, joined, right_main)
+                do_traverse_spine(insert_strategy(do_size(consumed) + 1), 1, pivot, joined, dir == -1)
             };
         }
         constexpr void do_swap(order_statistic_tree& other) noexcept {
@@ -1711,7 +1710,7 @@ namespace utils {
             const typename node::pointer end = end_;
             std::tie(end_, std::ignore, root_, std::ignore, r, std::ignore) = split_result;
             allocator_traits::destroy(alloc_, std::addressof(end_->get_value()));
-            if (end_) {
+            if (root_) {
                 do_traverse(insert_back_traverser<false, false>({.inserted = end_}), insert_strategy(), root_);
             } else {
                 root_ = end_;
