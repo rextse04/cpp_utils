@@ -650,7 +650,7 @@ namespace utils {
                     trc.transition_to(Idx);
                     return left;
                 }
-                self.replace_with(&(*info)->right, nullptr);
+                self.replace_with(std::addressof((*info)->right), nullptr);
                 (*info)->balance = 0;
                 return stop;
             };
@@ -661,7 +661,7 @@ namespace utils {
                     return left;
                 }
                 this->extracted = *info;
-                this->replace_with(&(*info)->right, nullptr);
+                this->replace_with(std::addressof((*info)->right), nullptr);
                 (*info)->balance = 0;
                 return stop;
             }
@@ -908,7 +908,7 @@ namespace utils {
                 root_ = nullptr;
                 return -1;
             }
-            replace_node(&end_->parent->right, end_->left);
+            replace_node(std::addressof(end_->parent->right), end_->left);
             return do_traverse_spine(extract_strategy(), -1, end_, root_);
         }
 
