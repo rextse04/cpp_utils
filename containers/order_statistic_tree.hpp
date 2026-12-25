@@ -1283,7 +1283,12 @@ namespace utils {
             (end_ == root_ ? root_ : end_->parent->right) = nd;
             end_->parent = nd;
             make_leaf<true>(end_);
-            do_traverse_spine(insert_strategy(), !nd->left, nd, root_);
+            if (nd->left) {
+                nd->left->parent = nd;
+                do_traverse_spine(insert_strategy(), 0, nd, root_);
+            } else {
+                do_traverse_spine(insert_strategy(), 1, nd, root_);
+            }
         }
         template <typename H, typename... Args>
         constexpr iterator do_emplace_back(H hint, Args&&... args) {
@@ -1585,7 +1590,8 @@ namespace utils {
         template <typename R>
         constexpr void append_range(R&& values) { return insert_range(std::forward<R>(values)); }
     private:
-        constexpr node::pointer do_extract() noexcept {
+        // {extracted, change(height)}
+        constexpr std::pair<typename node::pointer, difference_type> do_extract() noexcept {
             typename node::pointer extracted;
             difference_type dh;
             if (end_->left) {
@@ -1605,26 +1611,27 @@ namespace utils {
                     dh = -1;
                 }
             }
-            do_traverse_spine(extract_strategy(), dh, end_, root_);
-            return extracted;
+            return {extracted, do_traverse_spine(extract_strategy(), dh, end_, root_)};
         }
-        constexpr extract_traverser_base do_extract(size_type rank) noexcept {
+        // {traverser base, change(height)}
+        constexpr std::pair<extract_traverser_base, difference_type> do_extract(size_type rank) noexcept {
             graph_traverser_composition tr(
                 fp::make_tuple(rank_traverser(rank), extract_traverser()),
                 fp::make_tuple(extract_traverser::transition, identity_transition()));
-            do_traverse(tr, extract_strategy(), root_);
+            const difference_type dh = do_traverse(tr, extract_strategy(), root_);
             const extract_traverser& etr = get<1>(tr).first;
             etr.extract(root_);
-            return etr;
+            return {etr, dh};
         }
-        constexpr extract_traverser_base do_extract(node::pointer pos) noexcept {
+        // {traverser base, change(height)}
+        constexpr std::pair<extract_traverser_base, difference_type> do_extract(node::pointer pos) noexcept {
             graph_traverser_composition tr(
                 fp::make_tuple(constant<stop>(), extract_traverser()),
                 fp::make_tuple(extract_traverser::transition, identity_transition()));
-            do_traverse_through(tr, extract_strategy(), pos, root_);
+            const difference_type dh = do_traverse_through(tr, extract_strategy(), pos, root_);
             const extract_traverser& etr = get<1>(tr).first;
             etr.extract(root_);
-            return etr;
+            return {etr, dh};
         }
     public:
         /// @defgroup order_statistic_treeerase utils::order_statistic_tree::erase
@@ -1640,14 +1647,14 @@ namespace utils {
         ///
         /// The behavior is undefined if `empty()` is true.
         constexpr iterator erase() {
-            destroy_node(do_extract());
+            destroy_node(do_extract().first);
             return end();
         }
         /// @brief Removes the element at the specified `rank`.
         ///
         /// The behavior is undefined if `rank >= size()`.
         constexpr iterator erase(size_type rank) {
-            destroy_node(do_extract(rank).extracted);
+            destroy_node(do_extract(rank).first.extracted);
             return iterator(do_find(rank));
         }
         /// @brief Removes the element at `pos`.
@@ -1656,7 +1663,7 @@ namespace utils {
         constexpr iterator erase(const_iterator pos) {
             iterator next(pos.get());
             ++next;
-            destroy_node(do_extract(pos.get()).extracted);;
+            destroy_node(do_extract(pos.get()).first.extracted);;
             return next;
         }
         /// @brief Removes the elements inside the given range.
@@ -1709,15 +1716,15 @@ namespace utils {
         /// @brief Extracts the last element of the container.
         ///
         /// The behavior is undefined if `empty()` is true.
-        constexpr node_type extract() noexcept { return {do_extract(), alloc_}; }
+        constexpr node_type extract() noexcept { return {do_extract().first, alloc_}; }
         /// @brief Extracts the element at the specified `rank`.
         ///
         /// The behavior is undefined if `rank >= size()`.
-        constexpr node_type extract(size_type rank) noexcept { return {do_extract(rank).extracted, alloc_}; }
+        constexpr node_type extract(size_type rank) noexcept { return {do_extract(rank).first.extracted, alloc_}; }
         /// @brief Extracts the element at `pos`.
         ///
         /// The behavior is undefined if `pos == end()`.
-        constexpr node_type extract(const_iterator pos) noexcept { return {do_extract(pos.get()).extracted, alloc_}; }
+        constexpr node_type extract(const_iterator pos) noexcept { return {do_extract(pos.get()).first.extracted, alloc_}; }
         /// @}
     private:
         constexpr order_statistic_tree do_split(const split_strategy::result_type& split_result) noexcept {
@@ -1740,7 +1747,7 @@ namespace utils {
             const size_type oh = other.height();
             difference_type dh;
             std::tie(root_, dh) = do_join(pivot, other.root_, r, rh - oh);
-            do_extract(other.end_);
+            dh += do_extract(other.end_).second;
             root_ = do_join(other.end_, l, root_, std::max(oh, rh) + dh - lh).first;
             do_extract(other.end_);
             other.root_ = other.end_;
