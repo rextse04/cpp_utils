@@ -70,14 +70,14 @@ struct std::tuple_size<utils::detail::segment_tree_reference<Base>> : std::integ
 
 namespace utils {
     /// @brief A disambiguation flag to declare that keys and mapped values given to the constructor
-    /// conform to the internal layout of `segment_tree`.
+    /// conform to the internal layout of `utils::segment_tree`.
     inline constexpr struct segment_tree_nodes_t {} segment_tree_nodes;
     /// @brief A key-immutable (multi-)associative container adaptor that supports linear-time construction and
     /// logarithmic-time search and aggregation.
     ///
     /// Segment tree is a data structure which partitions a set of keys into contiguous segments of lengths of powers of 2,
     /// where length is defined as the number of keys contained in the segment.
-    /// `segment_tree`, similar to `std::flat_multimap`, is a container adaptor which stores
+    /// `utils::segment_tree`, similar to `std::flat_multimap`, is a container adaptor which stores
     /// keys and mapped values in two underlying containers of respective types
     /// `KeyContainer` and `MappedContainer`.
     /// Given @f$n@f$ key-mapped pairs, `keys` (of type `KeyContainer`) and
@@ -94,7 +94,7 @@ namespace utils {
     /// where @f$N[j]@f$ is `nodes[j]` if @f$j<n@f$ and the identity (defined by `Identity` otherwise,
     /// and the sum operator is defined by `Sum`.
     ///
-    /// `segment_tree` is only meaningful on mapped values in a monoid.
+    /// `utils::segment_tree` is only meaningful on mapped values in a monoid.
     /// More specifically, given const objects `sum` of type `Sum` and
     /// `e` of type `Identity`, constructing the class is undefined if following semantic requirements are not met:
     /// 1. Associativity: For (possibly cv-qualified) objects `a`,
@@ -104,16 +104,16 @@ namespace utils {
     /// `sum(a,e())`, `sum(e(),a)` and `a` are equivalent.
     ///
     /// An <i>update record</i> is a container of type `update_type`
-    /// produced by some member functions of `segment_tree`
+    /// produced by some member functions of `utils::segment_tree`
     /// that represents extraneous updates to mapped values not reflected in the underlying containers.
     /// Although the internal layout of an update record is implementation-defined,
     /// it can be identified by a map @f$U@f$ from `keys()` to `mapped_type`.
     /// Any member function that accepts an update record behaves as if for any `k` in `keys()`,
     /// the corresponding mapped value is `sum()(at(k)+U[k])`.
     /// It is undefined to pass an object of `update_type` to any such member function that is not
-    /// produced by the same `segment_tree`.
+    /// produced by the same `utils::segment_tree`.
     ///
-    /// `segment_tree` meets the requirements of <i>Container</i>, <i>ReversibleContainer</i>,
+    /// `utils::segment_tree` meets the requirements of <i>Container</i>, <i>ReversibleContainer</i>,
     /// optional container requirements, and <i>AssociativeContainer</i>
     /// except all operations that are only supported on non-const instances.
     ///
@@ -296,7 +296,7 @@ namespace utils {
         /// (5),(6): Move constructors.
         /// Move-constructs all underlying containers and functors. `other` is left in a valid empty state.\n
         /// (7),(8): Directly constructs the underlying containers using `keys` and `nodes`.
-        /// The behavior is undefined if they do not conform to the internal layout of `segment_tree`.\n
+        /// The behavior is undefined if they do not conform to the internal layout of `utils::segment_tree`.\n
         /// (9),(10),(11),(12): Constructs the underlying containers from `keys` and `mapped`,
         /// sorts them if unsorted, and builds the segment tree.
         /// The behavior is undefined if `keys.size() != mapped.size()`.\n
@@ -473,7 +473,8 @@ namespace utils {
         requires (
             move_insertable_into<key_container_type> && move_insertable_into<mapped_container_type> &&
             std::swappable<key_type> && std::swappable<mapped_type>):
-            segment_tree(std::from_range, ranges::subrange(std::move(pairs_begin), std::move(pairs_end)), comp, sum, identity, alloc) {}
+            segment_tree(std::from_range, ranges::subrange(std::move(pairs_begin), std::move(pairs_end)),
+                comp, sum, identity, alloc) {}
         // (18)
         template <container_compatible_iterator<value_type> PairsIt, std::sentinel_for<PairsIt> PairsSent,
             container_allocator<segment_tree> Allocator>

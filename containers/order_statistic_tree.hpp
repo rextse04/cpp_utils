@@ -24,8 +24,39 @@ namespace utils {
     namespace detail::test {
         struct order_statistic_tree;
     }
+    /// @brief A sequence container that supports logarithmic time access, (arbitrary) insertion and deletion.
+    ///
+    /// `utils::order_statistic_tree` is a sequence container implemented using [AVL trees](https://en.wikipedia.org/wiki/AVL_tree).
+    /// It supports (arbitrary) access, insertion and deletion in @f$O(\log N)@f$ time, with @f$O(N)@f$ storage, in the worst-case.
+    /// Another advantage with `utils::order_statistic_tree` is the stability of its iterators.
+    /// That is, usual access and modification operations do not invalidate past iterators.
+    /// However, the inferior time complexity and overhead caused by tree traversal means that
+    /// `std::vector` is mostly likely still the better choice if
+    /// insertion or deletion in the middle of a dynamic sequence is not required.
+    ///
+    /// `utils::order_statistic_tree` meets the requirements of <i>Container</i>, <i>AllocatorAwareContainer</i>,
+    /// <i>SequenceContainer</i> and <i>ReversibleContainer</i>.
+    /// Its interface also draws heavy references from that of `std::set` and `std::map`.
+    /// `utils::order_statistic_tree` is only prevented from being an <i>AssociativeContainer</i> due to
+    /// time complexity of operations and the lack of a `value_comp` member function.
+    ///
+    /// <h3>Iterator Invalidation</h3>
+    /// All iterators are preserved unless otherwise specified in the documentation of member functions.
+    /// In general, only operations that eliminate an element, instead of rewiring to other elements or another tree,
+    /// invalidate iterators to the element.
+    /// A valid iterator is one that is inside [ `begin()`, `end()` ].
+    /// The behavior is undefined if the program produces, passes to any member function,
+    /// or attempts indirection through an invalid iterator.
+    /// In particular, incrementing `end()` or decrementing `begin()` is undefined.
+    ///
+    /// @ctad{utilsorder_statistic_treectad}
+    /// @tparam T: Type of values.
+    /// @tparam Allocator: An <i>Allocator</i> of `T`.
+    /// The container acquires/releases memory and constructs/destroys elements in that memory through `Allocator`.
     template <typename T, typename Allocator = std::allocator<T>>
-    requires (erasable<T, Allocator> && simple_allocator<Allocator>)
+    requires (
+        erasable<T, Allocator> &&
+        simple_allocator<Allocator> && std::is_same_v<typename Allocator::value_type, T>)
     class order_statistic_tree {
         using enum binary_tree_traverse_direction_type;
         friend detail::test::order_statistic_tree;
@@ -1012,6 +1043,10 @@ namespace utils {
         }
         /// @defgroup order_statistic_treeoperator= utils::order_statistic_tree::operator=
         /// @brief Assignment operators.
+        /// 
+        /// <h3>Iterator Invalidation</h3>
+        /// All iterators to current elements, except `end()`, are invalidated.
+        /// 
         /// @returns `*this`.
         /// @{
 
@@ -1045,6 +1080,9 @@ namespace utils {
         /// 4. Destroy all values and deallocate all elements in the old contents using the old allocator.
         ///
         /// After the assignment, `other` is left in a valid but unspecified state.
+        /// 
+        /// <h3>Iterator Invalidation</h3>
+        /// All iterators to current elements, except `end()`, are invalidated.
         ///
         /// <h3>Time Complexity</h3>
         /// @f$O(N)@f$, where @f$N@f$ is `size()` before the assignment.
@@ -1087,6 +1125,9 @@ namespace utils {
         ///
         /// The values the container currently holds are destroyed, and all elements are deallocated.
         /// Values in the given range are then inserted into the container in order.
+        /// 
+        /// <h3>Iterator Invalidation</h3>
+        /// All iterators to current elements, except `end()`, are invalidated.
         ///
         /// <h3>Time Complexity</h3>
         /// @f$O(N+M)@f$ if the range is an `std::random_access_range` and @f$O(N+M\log M)@f$ otherwise,
@@ -1641,6 +1682,9 @@ namespace utils {
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
         /// @returns An iterator to the element immediately succeeding the last removed element,
         /// or `end()` if the last element is removed.
+        /// 
+        /// <h3>Iterator Invalidation</h3>
+        /// Iterators to erased elements are invalidated.
         /// @{
 
         /// @brief Removes the last element of the container.
@@ -1763,6 +1807,9 @@ namespace utils {
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
         /// @returns The new `utils::order_statistic_tree` formed from elements ranked after the pivot.
+        ///
+        /// <h3>Iterator Invalidation</h3>
+        /// Iterator to the pivot is invalidated.
         /// @{
         
         /// @brief Splits the current container with the element at the specified `rank` as the pivot.
