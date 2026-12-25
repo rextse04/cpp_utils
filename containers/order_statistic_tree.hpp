@@ -904,7 +904,11 @@ namespace utils {
         }
         // returns change in height
         constexpr difference_type extract_end() noexcept {
-            replace_node(ptr_to_right_spine(end_), end_->left);
+            if (end_ == root_) {
+                root_ = nullptr;
+                return -1;
+            }
+            replace_node(&end_->parent->right, end_->left);
             return do_traverse_spine(extract_strategy(), -1, end_, root_);
         }
 
@@ -1593,7 +1597,7 @@ namespace utils {
                 *end_ = *extracted;
                 end_->right = nullptr;
                 end_->balance -= 1;
-                end_->parent->right = end_;
+                (extracted == root_ ? root_ : end_->parent->right) = end_;
                 if (end_->left) {
                     end_->left->parent = end_;
                     dh = 0;
@@ -1667,6 +1671,7 @@ namespace utils {
             std::tie(std::ignore, std::ignore, l, lh, m, std::ignore) =
                 do_traverse_through(constant<stop>(), split_strategy(), begin.get(), lm);
             std::tie(root_, std::ignore) = do_join(end.get(), l, r, rh - lh);
+            destroy_node(begin.get());
             do_clear(alloc_, m);
             return iterator(end.get());
         }
@@ -1791,7 +1796,7 @@ namespace utils {
         constexpr void merge(order_statistic_tree& other) noexcept {
             using std::swap;
             extract_end();
-            [[assume(root_)]]; [[assume(other.root_)]];
+            [[assume(other.root_)]];
             std::tie(root_, std::ignore) = do_join(end_, root_, other.root_, other.height() - height());
             do_extract(end_);
             swap(end_, other.end_);
