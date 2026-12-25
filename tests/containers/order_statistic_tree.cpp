@@ -367,7 +367,7 @@ BOOST_AUTO_TEST_CASE(basic_test) {
         next = erased.erase(8);
         BOOST_CHECK(next == erased.end());
         next = erased.erase(4);
-        BOOST_CHECK_EQUAL(*next, "six");
+        BOOST_CHECK_EQUAL(*next, "five");
         BOOST_CALL_TEST_PROC(basic_test_contents, erased,
             std::vector<std::string>{"zero", "one", "two", "three", "five", "six", "seven"});
         next = erased.erase(0);

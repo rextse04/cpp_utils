@@ -406,7 +406,7 @@ namespace utils {
             const node_info* const info_ptr = std::addressof(info);
             typename node::pointer parent = nd->parent;
             R result = self.template do_traverse<Safe>(traverser, strategy, *info);
-            while (info != std::addressof(self.root_)) {
+            while (info != std::addressof(root)) {
                 const traverse_direction_type dir = parent_dir;
                 info = self.ptr_to(parent, parent_dir, root);
                 parent = parent->parent;
@@ -863,10 +863,11 @@ namespace utils {
         constexpr auto do_join(node::pointer pivot, node::pointer left, node::pointer right, difference_type balance) const noexcept
         -> std::pair<typename node::pointer, difference_type> {
             using dir_ptr = node::pointer node::*;
+            const bool right_main = balance >= 0;
             typename node::pointer joined, consumed;
             dir_ptr lp, rp;
             difference_type dir;
-            if (balance >= 0) {
+            if (right_main) {
                 joined = right;
                 consumed = left;
                 lp = &node::left;
@@ -880,11 +881,13 @@ namespace utils {
                 dir = -1;
             }
             typename node::pointer* nd = std::addressof(joined);
+            typename node::pointer parent = nullptr;
             while (balance * dir > 1) {
                 balance += ((*nd)->balance * dir <= 0 ? -1 : -2) * dir;
+                parent = *nd;
                 nd = std::addressof((*nd)->*lp);
             }
-            pivot->parent = *nd ? (*nd)->parent : nullptr;
+            pivot->parent = parent;
             pivot->*lp = consumed; if (consumed) consumed->parent = pivot;
             pivot->*rp = *nd; if (*nd) (*nd)->parent = pivot;
             pivot->left_size = do_size(pivot->left);
@@ -892,7 +895,7 @@ namespace utils {
             *nd = pivot;
             return {
                 joined,
-                do_traverse_spine(insert_strategy(do_size(consumed) + 1), 1, pivot, joined, balance < 0)
+                do_traverse_spine(insert_strategy(do_size(consumed) + 1), 1, pivot, joined, right_main)
             };
         }
         constexpr void do_swap(order_statistic_tree& other) noexcept {
@@ -1704,19 +1707,25 @@ namespace utils {
         /// @}
     private:
         constexpr order_statistic_tree do_split(const split_strategy::result_type& split_result) noexcept {
-            const auto& [pivot, h, l, lh, r, rh] = split_result;
+            typename node::pointer r;
             const typename node::pointer end = end_;
-            root_ = l;
-            end_ = pivot;
+            std::tie(end_, std::ignore, root_, std::ignore, r, std::ignore) = split_result;
             allocator_traits::destroy(alloc_, std::addressof(end_->get_value()));
-            do_traverse(insert_back_traverser<false, false>({.inserted = end_}), insert_strategy(), root_);
+            if (end_) {
+                do_traverse(insert_back_traverser<false, false>({.inserted = end_}), insert_strategy(), root_);
+            } else {
+                root_ = end_;
+                make_leaf(end_);
+            }
             return {r, end, alloc_};
         }
         constexpr void do_merge(order_statistic_tree& other, const split_strategy::result_type& split_result) noexcept {
-            const auto& [pivot, _, l, lh, r, rh] = split_result;
+            typename node::pointer pivot, l, r;
+            size_type lh, rh;
+            std::tie(pivot, std::ignore, l, lh, r, rh) = split_result;
             const size_type oh = other.height();
-            const auto [m, dh] = do_join(pivot, other.root_, r, rh - oh);
-            root_ = m;
+            difference_type dh;
+            std::tie(root_, dh) = do_join(pivot, other.root_, r, rh - oh);
             do_extract(other.end_);
             root_ = do_join(other.end_, l, root_, std::max(oh, rh) + dh - lh).first;
             do_extract(other.end_);
