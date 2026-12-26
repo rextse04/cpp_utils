@@ -1016,7 +1016,7 @@ namespace utils {
         // returns change in height
         constexpr difference_type extract_max(node::pointer max, node::pointer& root) const noexcept {
             if (max == root) {
-                root = nullptr;
+                root = max->left;
                 return -1;
             }
             replace_node(std::addressof(max->parent->right), max->left);
@@ -1024,7 +1024,13 @@ namespace utils {
         }
         // returns change in height
         constexpr difference_type insert_max(node::pointer max, node::pointer& root) const noexcept {
-            return do_traverse(insert_back_traverser<false, false>({.inserted = max}), insert_strategy(), root);
+            if (root) {
+                return do_traverse(insert_back_traverser<false, false>({.inserted = max}), insert_strategy(), root);
+            } else {
+                root = max;
+                make_leaf(max);
+                return 1;
+            }
         }
 
         constexpr order_statistic_tree(node::pointer root, node::pointer end, const Allocator& alloc)
@@ -1468,7 +1474,7 @@ namespace utils {
             std::tie(root_, std::ignore) = do_join(end_, root_, r, rh - height());
             do_extract(end_, root_);
             insert_max(end_, root_);
-            return iterator(rmin);
+            return rmin ? iterator(rmin) : end();
         }
         constexpr iterator do_insert_range(
             const split_strategy::result_type& split_result, const build_result& build_result) noexcept {
@@ -1477,10 +1483,10 @@ namespace utils {
             size_type dh;
             std::tie(root_, dh) = do_join(pivot, m, r, rh - mh);
             dh += extract_max(end_, root_);
-            root_ = do_join(end_, l, root_, std::max(mh, rh) + dh).first;
+            root_ = do_join(end_, l, root_, std::max(mh, rh) + dh - lh).first;
             do_extract(end_, root_);
             insert_max(end_, root_);
-            return iterator(mmin);
+            return mmin ? iterator(mmin) : iterator(pivot);
         }
     public:
         /// @defgroup order_statistic_treeemplace utils::order_statistic_tree::emplace, utils::order_statistic_tree::emplace_hint
@@ -1781,13 +1787,13 @@ namespace utils {
         /// @defgroup order_statistic_treeerase utils::order_statistic_tree::erase
         /// @brief Removes the specified element(s) from the container.
         ///
+        /// <h3>Iterator Invalidation</h3>
+        /// Iterators to erased elements are invalidated.
+        ///
         /// <h3>Time Complexity</h3>
         /// @f$O(M+\log N)@f$, where @f$N@f$ is `size()` and @f$M@f$ is the number of elements removed.
         /// @returns An iterator to the element immediately succeeding the last removed element,
         /// or `end()` if the last element is removed.
-        /// 
-        /// <h3>Iterator Invalidation</h3>
-        /// Iterators to erased elements are invalidated.
         /// @{
 
         /// @brief Removes the last element of the container.
@@ -1895,12 +1901,7 @@ namespace utils {
             const typename node::pointer end = end_;
             std::tie(end_, std::ignore, root_, std::ignore, r, std::ignore) = split_result;
             allocator_traits::destroy(alloc_, std::addressof(end_->get_value()));
-            if (root_) {
-                insert_max(end_, root_);
-            } else {
-                root_ = end_;
-                make_leaf(end_);
-            }
+            insert_max(end_, root_);
             return {r, end, alloc_};
         }
         constexpr void do_merge(order_statistic_tree& other, const split_strategy::result_type& result) noexcept {
