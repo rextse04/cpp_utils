@@ -239,6 +239,7 @@ namespace utils {
                 }
             }
         public:
+            constexpr iterator_base() noexcept = default;
             explicit constexpr iterator_base(node::pointer node) noexcept : nd_(node) {}
             template <std::convertible_to<Base> P>
             constexpr iterator_base(iterator_base<P> it) noexcept : nd_(it.get()) {}
@@ -332,7 +333,7 @@ namespace utils {
             }
         };
         /// @brief A `utils::graph_traverser` for `utils::order_statistic_tree` which goes down the tree
-        /// until the node representing the maximum element is reached.
+        /// until the sentinel is reached.
         struct max_traverser {
             /// @brief Traversal function.
             ///
@@ -340,7 +341,7 @@ namespace utils {
             constexpr traverse_direction_type operator()(const order_statistic_tree&, node_info) noexcept { return right; }
         };
         /// @brief A `utils::graph_traverser` for `utils::order_statistic_tree` which goes down the tree
-        /// until the node representing the minimum element is reached.
+        /// until the minimum element is reached.
         struct min_traverser {
             /// @brief Traversal function.
             ///
@@ -813,27 +814,28 @@ namespace utils {
             }
         };
 
-        // {root, max}
-        using build_result = std::pair<typename node::pointer, typename node::pointer>;
+        // {root, min, max, height}
+        using build_result = std::tuple<typename node::pointer, typename node::pointer, typename node::pointer, size_type>;
         // ctor(slot, rank(slot))
-        // return {max_node, height}
+        // return {min_node, max_node, height}
         constexpr auto do_build(size_type begin, size_type end, node::pointer parent, node::pointer& slot, auto&& ctor)
-        -> std::pair<typename node::pointer, size_type> {
-            if (begin >= end) return {parent, 0};
+        -> std::tuple<typename node::pointer, typename node::pointer, size_type> {
+            if (begin >= end) return {parent, parent, 0};
             const size_type mid = (begin + end) / 2;
             slot = make_node(parent);
-            const auto [lm, lh] = do_build(begin, mid, slot, slot->left, ctor);
-            const auto [rm, rh] = do_build(mid + 1, end, slot, slot->right, ctor);
+            const auto [lmin, lmax, lh] = do_build(begin, mid, slot, slot->left, ctor);
+            const auto [rmin, rmax, rh] = do_build(mid + 1, end, slot, slot->right, ctor);
             slot->left_size = mid - begin;
             slot->balance = rh - lh;
             ctor(slot, mid);
-            return {rm, std::max(lh, rh) + 1};
+            return {lmin, rmax, std::max(lh, rh) + 1};
         }
         template <typename F>
         constexpr build_result build(size_type size, F&& ctor) {
-            typename node::pointer root = nullptr, max = nullptr;
-            std::tie(max, std::ignore) = do_build(0, size, nullptr, root, std::forward<F>(ctor));
-            return {root, max};
+            typename node::pointer root = nullptr, min, max;
+            size_type h;
+            std::tie(min, max, h) = do_build(0, size, nullptr, root, std::forward<F>(ctor));
+            return {root, min, max, h};
         }
         constexpr build_result build_from_random_access_range(auto begin, size_type size) {
             return build(size, [this, begin = std::move(begin)](typename node::pointer nd, size_type rank) {
@@ -848,33 +850,35 @@ namespace utils {
                 auto it = ranges::begin(values);
                 auto end = ranges::end(values);
                 if (it == end) return {nullptr, nullptr};
-                typename node::pointer root = make_node(nullptr), max = root;
-                allocator_traits::construct(alloc_, reinterpret_cast<T*>(root->value), *it);
+                const typename node::pointer min = make_node(nullptr);
+                allocator_traits::construct(alloc_, reinterpret_cast<T*>(min->value), *it);
+                typename node::pointer root = min, max = min;
+                size_type h = 1;
                 while (++it != end) {
                     const typename node::pointer new_max = max->right = make_node(max);
                     allocator_traits::construct(alloc_, reinterpret_cast<T*>(max->right->value), *it);
                     max->balance += 1;
-                    do_traverse_spine(insert_strategy(), !max->left, max, root);
+                    h += do_traverse_spine(insert_strategy(), !max->left, max, root);
                     max = new_max;
                 }
-                return {root, max};
+                return {root, min, max, h};
             }
         }
         constexpr build_result build_from_other(node::pointer root, auto&& cast, node::pointer parent = nullptr) {
-            if (!root) return {nullptr, parent};
+            if (!root) return {nullptr, parent, parent, 0};
             const typename node::pointer m = make_node(parent);
-            const auto [l, _] = build_from_other(root->left, cast, m);
-            const auto [r, max] = build_from_other(root->right, cast, m);
+            const auto [l, lmin, lmax, lh] = build_from_other(root->left, cast, m);
+            const auto [r, rmin, rmax, rh] = build_from_other(root->right, cast, m);
             *m = *root;
             m->parent = parent;
             m->left = l;
             m->right = r;
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(m->value), cast(root->get_value()));
-            return {m, max};
+            return {m, lmin, rmax, std::max(lh, rh) + 1};
         }
         constexpr void construct_from_build(const build_result& result) {
             typename node::pointer max;
-            std::tie(root_, max) = result;
+            std::tie(root_, std::ignore, max, std::ignore) = result;
             end_ = make_node(max);
             if (root_) {
                 max->right = end_;
@@ -897,8 +901,8 @@ namespace utils {
                 root_ = end_;
             } else {
                 other.end_->parent->right = other.end_->left;
-                const auto [root, max] =
-                    build_from_other(other.root_, std::forward<Cast>(cast));
+                typename node::pointer root, max;
+                std::tie(root, std::ignore, max, std::ignore) = build_from_other(other.root_, std::forward<Cast>(cast));
                 detach_sentinel();
                 do_clear(root_);
                 root_ = root;
@@ -966,14 +970,61 @@ namespace utils {
             swap(root_, other.root_);
             swap(end_, other.end_);
         }
+        // {extracted, change(height)}
+        constexpr std::pair<typename node::pointer, difference_type> do_extract() noexcept {
+            typename node::pointer extracted;
+            difference_type dh;
+            if (end_->left) {
+                extracted = end_->left;
+                make_leaf<true>(end_);
+                dh = -1;
+            } else {
+                extracted = end_->parent;
+                *end_ = *extracted;
+                end_->right = nullptr;
+                end_->balance -= 1;
+                (extracted == root_ ? root_ : end_->parent->right) = end_;
+                if (end_->left) {
+                    end_->left->parent = end_;
+                    dh = 0;
+                } else {
+                    dh = -1;
+                }
+            }
+            return {extracted, do_traverse_spine(extract_strategy(), dh, end_, root_)};
+        }
+        // {traverser base, change(height)}
+        constexpr std::pair<extract_traverser_base, difference_type> do_extract(size_type rank, node::pointer& root) const noexcept {
+            graph_traverser_composition tr(
+                fp::make_tuple(rank_traverser(rank), extract_traverser()),
+                fp::make_tuple(extract_traverser::transition, identity_transition()));
+            const difference_type dh = do_traverse(tr, extract_strategy(), root);
+            const extract_traverser& etr = get<1>(tr).first;
+            etr.extract(root);
+            return {etr, dh};
+        }
+        // {traverser base, change(height)}
+        constexpr std::pair<extract_traverser_base, difference_type> do_extract(node::pointer pos, node::pointer& root) const noexcept {
+            graph_traverser_composition tr(
+                fp::make_tuple(constant<stop>(), extract_traverser()),
+                fp::make_tuple(extract_traverser::transition, identity_transition()));
+            const difference_type dh = do_traverse_through(tr, extract_strategy(), pos, root);
+            const extract_traverser& etr = get<1>(tr).first;
+            etr.extract(root);
+            return {etr, dh};
+        }
         // returns change in height
-        constexpr difference_type extract_end() noexcept {
-            if (end_ == root_) {
-                root_ = nullptr;
+        constexpr difference_type extract_max(node::pointer max, node::pointer& root) const noexcept {
+            if (max == root) {
+                root = nullptr;
                 return -1;
             }
-            replace_node(std::addressof(end_->parent->right), end_->left);
-            return do_traverse_spine(extract_strategy(), -1, end_, root_);
+            replace_node(std::addressof(max->parent->right), max->left);
+            return do_traverse_spine(extract_strategy(), -1, max, root);
+        }
+        // returns change in height
+        constexpr difference_type insert_max(node::pointer max, node::pointer& root) const noexcept {
+            return do_traverse(insert_back_traverser<false, false>({.inserted = max}), insert_strategy(), root);
         }
 
         constexpr order_statistic_tree(node::pointer root, node::pointer end, const Allocator& alloc)
@@ -1050,10 +1101,8 @@ namespace utils {
                 root_ = end_ = make_node(nullptr);
             } else {
                 other.end_->parent->right = other.end_->left;
-                const auto [root, max] =
-                    build_from_other(other.root_, cast<const T&>());
-                root_ = root;
-                end_ = max->right = make_node(max);
+                std::tie(root_, std::ignore, end_, std::ignore) = build_from_other(other.root_, cast<const T&>());
+                end_ = end_->right = make_node(end_);
                 other.end_->parent->right = end_;
             }
         }
@@ -1203,8 +1252,8 @@ namespace utils {
             ranges::input_range<R> &&
             emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
         constexpr void assign_range(R&& values) {
-            const auto [root, max] =
-                build_from_range(std::forward<R>(values));
+            typename node::pointer root, max;
+            std::tie(root, std::ignore, max, std::ignore) = build_from_range(std::forward<R>(values));
             detach_sentinel();
             do_clear(root_);
             make_leaf<true>(end_);
@@ -1233,7 +1282,7 @@ namespace utils {
         }
         /// @brief Returns the value at a given rank.
         ///
-        /// The behavior is undefined if `rank > size()`.
+        /// The behavior is undefined if `rank >= size()`.
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
         /// @returns The value which has `rank` number of values before it.
@@ -1243,6 +1292,9 @@ namespace utils {
         }
         /// @brief Returns an `std::optional` that refers to the value at the specified rank,
         /// or an `std::nullopt` if such a value does not exist.
+        ///
+        /// <h3>Time Complexity</h3>
+        /// @f$O(\log N)@f$.
         template <typename Self>
         constexpr std::optional<follow_t<Self, T&>> lookup(this Self&& self, size_type rank) noexcept {
             const typename node::pointer nd = self.do_find(rank);
@@ -1410,6 +1462,26 @@ namespace utils {
             allocator_traits::construct(alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
             return iterator(inserted);
         }
+        constexpr iterator do_insert_range(const build_result& build_result) noexcept {
+            const auto& [r, rmin, rmax, rh] = build_result;
+            extract_max(end_, root_);
+            std::tie(root_, std::ignore) = do_join(end_, root_, r, rh - height());
+            do_extract(end_, root_);
+            insert_max(end_, root_);
+            return iterator(rmin);
+        }
+        constexpr iterator do_insert_range(
+            const split_strategy::result_type& split_result, const build_result& build_result) noexcept {
+            const auto& [pivot, h, l, lh, r, rh] = split_result;
+            const auto& [m, mmin, mmax, mh] = build_result;
+            size_type dh;
+            std::tie(root_, dh) = do_join(pivot, m, r, rh - mh);
+            dh += extract_max(end_, root_);
+            root_ = do_join(end_, l, root_, std::max(mh, rh) + dh).first;
+            do_extract(end_, root_);
+            insert_max(end_, root_);
+            return iterator(mmin);
+        }
     public:
         /// @defgroup order_statistic_treeemplace utils::order_statistic_tree::emplace, utils::order_statistic_tree::emplace_hint
         /// @brief Constructs a new value in place and inserts it into the tree.
@@ -1471,7 +1543,7 @@ namespace utils {
         /// The effects are equivalent to calling `*emplace(begin(), std::forward<Args>(args)...)`.
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
-        /// @returns An iterator to the newly constructed value.
+        /// @returns A reference to the newly constructed value.
         template <typename... Args>
         requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
         constexpr T& emplace_front(Args&&... args) {
@@ -1485,7 +1557,7 @@ namespace utils {
         /// The effects are equivalent to calling `*emplace(std::forward<Args>(args)...)`.
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
-        /// @returns An iterator to the newly constructed value.
+        /// @returns A reference to the newly constructed value.
         template <typename... Args>
         requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
         constexpr T& emplace_back(Args&&... args) {
@@ -1518,7 +1590,8 @@ namespace utils {
         /// (1)-(3),(12)-(14): @f$O(\log N)@f$.\n
         /// (4),(5): @f$O(n+\log(N+n))@f$.\n
         /// (6)-(11),(15)-(17): @f$O(R+\log(N+M))@f$.
-        /// @returns An iterator to the inserted element, if available.
+        /// @returns An iterator to the first inserted element, or the element at the specified position if no elements are inserted.
+        /// For (12), the returned struct contains such an iterator.
         /// @note [1] is not available for the second set of overloads ((4),(5)) because its signature would clash with (2).
         /// Use `prepend_range` and `std::views::repeat` instead.
         /// @{
@@ -1558,8 +1631,8 @@ namespace utils {
             std::input_iterator<It> &&
             emplace_constructible_into<order_statistic_tree, std::iter_reference_t<It>> &&
             std::sentinel_for<Sent, It>)
-        constexpr void insert(It begin, Sent end) {
-            insert_range(ranges::subrange(std::move(begin), std::move(end)));
+        constexpr iterator insert(It begin, Sent end) {
+            return insert_range(ranges::subrange(std::move(begin), std::move(end)));
         }
         // (7)
         template <typename It, typename Sent>
@@ -1567,8 +1640,8 @@ namespace utils {
             std::input_iterator<It> &&
             emplace_constructible_into<order_statistic_tree, std::iter_reference_t<It>> &&
             std::sentinel_for<Sent, It>)
-        constexpr void insert(size_type rank, It begin, Sent end) {
-            insert_range(rank, ranges::subrange(std::move(begin), std::move(end)));
+        constexpr iterator insert(size_type rank, It begin, Sent end) {
+            return insert_range(rank, ranges::subrange(std::move(begin), std::move(end)));
         }
         // (8)
         template <typename It, typename Sent>
@@ -1576,23 +1649,23 @@ namespace utils {
             std::input_iterator<It> &&
             emplace_constructible_into<order_statistic_tree, std::iter_reference_t<It>> &&
             std::sentinel_for<Sent, It>)
-        constexpr void insert(const_iterator pos, It begin, Sent end) {
-            insert_range(pos, ranges::subrange(std::move(begin), std::move(end)));
+        constexpr iterator insert(const_iterator pos, It begin, Sent end) {
+            return insert_range(pos, ranges::subrange(std::move(begin), std::move(end)));
         }
         // (9)
-        constexpr void insert(std::initializer_list<T> values)
+        constexpr iterator insert(std::initializer_list<T> values)
         requires (copy_insertable_into<order_statistic_tree>) {
-            insert_range(std::move(values));
+            return insert_range(std::move(values));
         }
         // (10)
-        constexpr void insert(size_type rank, std::initializer_list<T> values)
+        constexpr iterator insert(size_type rank, std::initializer_list<T> values)
         requires (copy_insertable_into<order_statistic_tree>) {
-            insert_range(rank, std::move(values));
+            return insert_range(rank, std::move(values));
         }
         // (11)
-        constexpr void insert(const_iterator pos, std::initializer_list<T> values)
+        constexpr iterator insert(const_iterator pos, std::initializer_list<T> values)
         requires (copy_insertable_into<order_statistic_tree>) {
-            insert_range(pos, std::move(values));
+            return insert_range(pos, std::move(values));
         }
         // (12)
         constexpr insert_return_type insert(node_type&& nh) {
@@ -1629,27 +1702,28 @@ namespace utils {
         requires (
             ranges::input_range<R> &&
             emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
-        constexpr void insert_range(R&& values) {
-            order_statistic_tree r(std::from_range, std::forward<R>(values));
-            merge(r);
+        constexpr iterator insert_range(R&& values) {
+            return do_insert_range(build_from_range(std::forward<R>(values)));
         }
         // (16)
         template <typename R>
         requires (
             ranges::input_range<R> &&
             emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
-        constexpr void insert_range(size_type rank, R&& values) {
-            order_statistic_tree m(std::from_range, std::forward<R>(values));
-            merge(rank, m);
+        constexpr iterator insert_range(size_type rank, R&& values) {
+            return do_insert_range(
+                do_traverse(rank_traverser(rank), split_strategy(), root_),
+                build_from_range(std::forward<R>(values)));
         }
         // (17)
         template <typename R>
         requires (
             ranges::input_range<R> &&
             emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
-        constexpr void insert_range(const_iterator pos, R&& values) {
-            order_statistic_tree m(std::from_range, std::forward<R>(values));
-            merge(pos, m);
+        constexpr iterator insert_range(const_iterator pos, R&& values) {
+            return do_insert_range(
+                do_traverse_through(constant<stop>(), split_strategy(), pos.get(), root_),
+                build_from_range(std::forward<R>(values)));
         }
         /// @}
         /// @defgroup order_statistic_treepush_front utils::order_statistic_tree::push_front
@@ -1691,10 +1765,10 @@ namespace utils {
             ranges::input_range<R> &&
             emplace_constructible_into<order_statistic_tree, ranges::range_reference_t<R>>)
         constexpr void prepend_range(R&& values) {
-            using std::swap;
-            order_statistic_tree l(std::from_range, std::forward<R>(values));
-            l.merge(*this);
-            do_swap(l);
+            auto [l, lmin, lmax, lh] = build_from_range(std::forward<R>(values));
+            if (!l) return;
+            lh += extract_max(lmax, l);
+            std::tie(root_, std::ignore) = do_join(lmax, l, root_, height() - lh);
         }
         /// @brief Inserts values in the given range at the back of the container in order.
         ///
@@ -1703,52 +1777,7 @@ namespace utils {
         /// <h3>Time Complexity</h3>
         /// @f$O(R+\log(N+M))@f$.
         template <typename R>
-        constexpr void append_range(R&& values) { return insert_range(std::forward<R>(values)); }
-    private:
-        // {extracted, change(height)}
-        constexpr std::pair<typename node::pointer, difference_type> do_extract() noexcept {
-            typename node::pointer extracted;
-            difference_type dh;
-            if (end_->left) {
-                extracted = end_->left;
-                make_leaf<true>(end_);
-                dh = -1;
-            } else {
-                extracted = end_->parent;
-                *end_ = *extracted;
-                end_->right = nullptr;
-                end_->balance -= 1;
-                (extracted == root_ ? root_ : end_->parent->right) = end_;
-                if (end_->left) {
-                    end_->left->parent = end_;
-                    dh = 0;
-                } else {
-                    dh = -1;
-                }
-            }
-            return {extracted, do_traverse_spine(extract_strategy(), dh, end_, root_)};
-        }
-        // {traverser base, change(height)}
-        constexpr std::pair<extract_traverser_base, difference_type> do_extract(size_type rank) noexcept {
-            graph_traverser_composition tr(
-                fp::make_tuple(rank_traverser(rank), extract_traverser()),
-                fp::make_tuple(extract_traverser::transition, identity_transition()));
-            const difference_type dh = do_traverse(tr, extract_strategy(), root_);
-            const extract_traverser& etr = get<1>(tr).first;
-            etr.extract(root_);
-            return {etr, dh};
-        }
-        // {traverser base, change(height)}
-        constexpr std::pair<extract_traverser_base, difference_type> do_extract(node::pointer pos) noexcept {
-            graph_traverser_composition tr(
-                fp::make_tuple(constant<stop>(), extract_traverser()),
-                fp::make_tuple(extract_traverser::transition, identity_transition()));
-            const difference_type dh = do_traverse_through(tr, extract_strategy(), pos, root_);
-            const extract_traverser& etr = get<1>(tr).first;
-            etr.extract(root_);
-            return {etr, dh};
-        }
-    public:
+        constexpr void append_range(R&& values) { insert_range(std::forward<R>(values)); }
         /// @defgroup order_statistic_treeerase utils::order_statistic_tree::erase
         /// @brief Removes the specified element(s) from the container.
         ///
@@ -1772,7 +1801,7 @@ namespace utils {
         ///
         /// The behavior is undefined if `rank >= size()`.
         constexpr iterator erase(size_type rank) {
-            destroy_node(do_extract(rank).first.extracted);
+            destroy_node(do_extract(rank, root_).first.extracted);
             return iterator(do_find(rank));
         }
         /// @brief Removes the element at `pos`.
@@ -1781,7 +1810,7 @@ namespace utils {
         constexpr iterator erase(const_iterator pos) {
             iterator next(pos.get());
             ++next;
-            destroy_node(do_extract(pos.get()).first.extracted);;
+            destroy_node(do_extract(pos.get(), root_).first.extracted);;
             return next;
         }
         /// @brief Removes the elements inside the given range.
@@ -1854,11 +1883,11 @@ namespace utils {
         /// @brief Extracts the element at the specified `rank`.
         ///
         /// The behavior is undefined if `rank >= size()`.
-        constexpr node_type extract(size_type rank) noexcept { return {do_extract(rank).first.extracted, alloc_}; }
+        constexpr node_type extract(size_type rank) noexcept { return {do_extract(rank, root_).first.extracted, alloc_}; }
         /// @brief Extracts the element at `pos`.
         ///
         /// The behavior is undefined if `pos == end()`.
-        constexpr node_type extract(const_iterator pos) noexcept { return {do_extract(pos.get()).first.extracted, alloc_}; }
+        constexpr node_type extract(const_iterator pos) noexcept { return {do_extract(pos.get(), root_).first.extracted, alloc_}; }
         /// @}
     private:
         constexpr order_statistic_tree do_split(const split_strategy::result_type& split_result) noexcept {
@@ -1867,23 +1896,23 @@ namespace utils {
             std::tie(end_, std::ignore, root_, std::ignore, r, std::ignore) = split_result;
             allocator_traits::destroy(alloc_, std::addressof(end_->get_value()));
             if (root_) {
-                do_traverse(insert_back_traverser<false, false>({.inserted = end_}), insert_strategy(), root_);
+                insert_max(end_, root_);
             } else {
                 root_ = end_;
                 make_leaf(end_);
             }
             return {r, end, alloc_};
         }
-        constexpr void do_merge(order_statistic_tree& other, const split_strategy::result_type& split_result) noexcept {
+        constexpr void do_merge(order_statistic_tree& other, const split_strategy::result_type& result) noexcept {
             typename node::pointer pivot, l, r;
             size_type lh, rh;
-            std::tie(pivot, std::ignore, l, lh, r, rh) = split_result;
+            std::tie(pivot, std::ignore, l, lh, r, rh) = result;
             const size_type oh = other.height();
             difference_type dh;
             std::tie(root_, dh) = do_join(pivot, other.root_, r, rh - oh);
-            dh += do_extract(other.end_).second;
+            dh += do_extract(other.end_, root_).second;
             root_ = do_join(other.end_, l, root_, std::max(oh, rh) + dh - lh).first;
-            do_extract(other.end_);
+            do_extract(other.end_, root_);
             other.root_ = other.end_;
             make_leaf(other.end_);
         }
@@ -1939,27 +1968,29 @@ namespace utils {
         /// @f$O(\log(N+M))@f$, where @f$N@f$ is `size()` and @f$M@f$ is `other.size()`.
         ///
         /// <h3>Iterator Invalidation</h3>
-        /// `end()` becomes the sentinel of `other`.
-        /// The ownership of iterators to the elements of `other`, including `other.end()`, is transferred to `*this`.
+        /// The ownership of iterators to the elements of `other` is transferred to `*this`.
+        /// For (1), the sentinel pointers of `*this` and `other` are also swapped.
         /// @{
-
+        // (1)
         /// @brief Merges with `other` at the back of the container.
         constexpr void merge(order_statistic_tree& other) noexcept {
             using std::swap;
-            extract_end();
+            extract_max(end_, root_);
             [[assume(other.root_)]];
             std::tie(root_, std::ignore) = do_join(end_, root_, other.root_, other.height() - height());
-            do_extract(end_);
+            do_extract(end_, root_);
             swap(end_, other.end_);
             other.root_ = other.end_;
             make_leaf(other.end_);
         }
+        // (2)
         /// @brief Merges with `other` before the element at the specified `rank`.
         ///
         /// The behavior is undefined if `rank > size()`.
         constexpr void merge(size_type rank, order_statistic_tree& other) noexcept {
             do_merge(other, do_traverse(rank_traverser(rank), split_strategy(), root_));
         }
+        // (3)
         /// @brief Merges with `other` before the element at `pos`.
         constexpr void merge(const_iterator pos, order_statistic_tree& other) noexcept {
             do_merge(other, do_traverse_through(constant<stop>(), split_strategy(), pos.get(), root_));
@@ -2057,14 +2088,15 @@ namespace utils {
         }
         /// @brief Compares the contents of two `utils::order_statistic_tree`s lexicographically.
         ///
-        /// The return value is produced as if by `ranges::lexicographical_compare(lhs, rhs, synth_three_way)`.
+        /// The return value is produced as if by
+        /// `std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way)`.
         /// If none of the following is satisfied, the behavior is undefined:
         /// 1. `T` satisfies `std::three_way_comparable`.
         /// 2. `<` is defined for values of (possibly const-qualified) `T`, and induces a total ordering.
         template <typename U, typename UAlloc>
         friend constexpr synth_three_way_result_t<T> operator<=>(
             const order_statistic_tree<U, UAlloc>& lhs, const order_statistic_tree<U, UAlloc>& rhs) {
-            return ranges::lexicographical_compare(lhs, rhs, synth_three_way);
+            return std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way);
         }
         /// @}
     };
