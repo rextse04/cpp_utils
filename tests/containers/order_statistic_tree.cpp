@@ -9,6 +9,7 @@
 #include <vector>
 #include <iterator>
 #include <utility>
+#include <list>
 
 using namespace utils;
 
@@ -936,3 +937,128 @@ BOOST_AUTO_TEST_CASE(edge_range_erase_test) {
     }
 }
 BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_CASE(coverage_test) {
+    {
+        const OST t{VALUES_INIT};
+        BOOST_CHECK_EQUAL(t.at(0), "zero");
+        BOOST_CHECK_EQUAL(t[9], "nine");
+        BOOST_CHECK_EQUAL(*t.lookup(4), "four");
+        BOOST_CHECK_EQUAL(t.front(), "zero");
+        BOOST_CHECK_EQUAL(t.back(), "nine");
+        BOOST_CHECK_EQUAL(*t.find(3), "three");
+        BOOST_CHECK_EQUAL(*t.lower_bound(3), "three");
+        BOOST_CHECK_EQUAL(*t.upper_bound(3), "four");
+        BOOST_CHECK_EQUAL(*t.equal_range(3).first, "three");
+        BOOST_CHECK(t.get_allocator() == std::allocator<std::string>{});
+        BOOST_CHECK(OST::key_comp()(1, 2));
+        OST::const_iterator cit = t.begin();
+        BOOST_CHECK(cit == t.cbegin());
+        BOOST_CALL_TEST_PROC(core_check, t);
+    }
+    {
+        const std::vector<std::string> words(values.begin(), values.end());
+        order_statistic_tree deduced(words.begin(), words.end());
+        BOOST_CALL_TEST_PROC(core_check, deduced);
+        order_statistic_tree deduced_range(std::from_range, words);
+        BOOST_CALL_TEST_PROC(core_check, deduced_range);
+    }
+    {
+        OST t{"zero", "one", "two"};
+        auto inserted = t.insert(1, 2, std::string("x"));
+        BOOST_CHECK(inserted == t.find(1));
+        BOOST_CHECK_EQUAL(*inserted, "x");
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "x", "x", "one", "two"});
+        inserted = t.insert(OST::const_iterator(t.find(1)), 2, std::string("y"));
+        BOOST_CHECK_EQUAL(*inserted, "y");
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "y", "y", "x", "x", "one", "two"});
+        auto pos = t.find(2);
+        inserted = t.insert(1, 0, std::string("z"));
+        BOOST_CHECK(inserted == t.find(1));
+        inserted = t.insert(pos, 0, std::string("z"));
+        BOOST_CHECK(inserted == pos);
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "y", "y", "x", "x", "one", "two"});
+        OST empty;
+        inserted = empty.insert(0, 2, std::string("same"));
+        BOOST_CHECK(inserted == empty.begin());
+        BOOST_CALL_TEST_PROC(contents_check, empty, std::vector<std::string>{"same", "same"});
+        inserted = empty.insert(empty.cend(), 1, std::string("tail"));
+        BOOST_CHECK(inserted == empty.find(2));
+        BOOST_CALL_TEST_PROC(contents_check, empty, std::vector<std::string>{"same", "same", "tail"});
+        t.insert(t.size(), 1, std::string("tail"));
+        BOOST_CHECK_EQUAL(t.back(), "tail");
+    }
+    {
+        const std::list<std::string> xs{"a", "b", "c"};
+        const std::list<std::string> empty_list;
+        const OST from_iter(xs.begin(), xs.end());
+        BOOST_CALL_TEST_PROC(contents_check, from_iter, std::vector<std::string>{"a", "b", "c"});
+        const OST from_range(std::from_range, xs);
+        BOOST_CALL_TEST_PROC(contents_check, from_range, std::vector<std::string>{"a", "b", "c"});
+        const OST from_empty(empty_list.begin(), empty_list.end());
+        BOOST_CALL_TEST_PROC(empty_check, from_empty);
+        OST t{VALUES_INIT};
+        t.assign(xs.begin(), xs.end());
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"a", "b", "c"});
+        t.assign_range(xs);
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"a", "b", "c"});
+        t = {"zero", "one"};
+        auto inserted = t.insert(xs.begin(), xs.end());
+        BOOST_CHECK(inserted == t.find(2));
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one", "a", "b", "c"});
+        t = {"zero", "one"};
+        inserted = t.insert(1, xs.begin(), xs.end());
+        BOOST_CHECK(inserted == t.find(1));
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "a", "b", "c", "one"});
+        t = {"zero", "one"};
+        inserted = t.insert(OST::const_iterator(t.find(1)), xs.begin(), xs.end());
+        BOOST_CHECK(inserted == t.find(1));
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "a", "b", "c", "one"});
+        t = {"zero", "one"};
+        inserted = t.insert_range(xs);
+        BOOST_CHECK(inserted == t.find(2));
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one", "a", "b", "c"});
+        t = {"zero", "one"};
+        t.prepend_range(xs);
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"a", "b", "c", "zero", "one"});
+        t = {"zero", "one"};
+        t.append_range(xs);
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one", "a", "b", "c"});
+        t.assign(empty_list.begin(), empty_list.end());
+        BOOST_CALL_TEST_PROC(empty_check, t);
+        t = {"zero", "one"};
+        inserted = t.insert(empty_list.begin(), empty_list.end());
+        BOOST_CHECK(inserted == t.end());
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one"});
+        t.prepend_range(empty_list);
+        t.append_range(empty_list);
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one"});
+    }
+    {
+        OST t{"zero", "one", "two"};
+        OST::node_type empty_node;
+        auto inserted = t.insert(1, std::move(empty_node));
+        BOOST_CHECK(inserted != t.end());
+        BOOST_CHECK(inserted == t.find(1));
+        if (inserted != t.end()) BOOST_CHECK_EQUAL(*inserted, "one");
+        BOOST_CHECK(empty_node.empty());
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one", "two"});
+        auto pos = t.find(1);
+        inserted = t.insert(OST::const_iterator(pos), std::move(empty_node));
+        BOOST_CHECK(inserted != t.end());
+        BOOST_CHECK(inserted == pos);
+        if (inserted != t.end()) BOOST_CHECK_EQUAL(*inserted, "one");
+        BOOST_CHECK(empty_node.empty());
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one", "two"});
+        auto nh = t.extract(0);
+        BOOST_CHECK(nh.get_allocator() == std::allocator<std::string>{});
+        OST::node_type other = t.extract(0);
+        nh = std::move(other);
+        BOOST_CHECK_EQUAL(nh.value(), "one");
+        BOOST_CHECK(other.empty());
+        t.insert(0, std::move(nh));
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"one", "two"});
+        t.insert(0, "zero");
+        BOOST_CALL_TEST_PROC(contents_check, t, std::vector<std::string>{"zero", "one", "two"});
+    }
+}
