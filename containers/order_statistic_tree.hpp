@@ -32,14 +32,15 @@ namespace utils {
     /// Another advantage with `utils::order_statistic_tree` is the stability of its iterators.
     /// That is, usual access and modification operations do not invalidate past iterators.
     /// However, the inferior time complexity and overhead caused by tree traversal means that
-    /// `std::vector` is mostly likely still the better choice if
+    /// `std::vector` is most likely still the better choice if
     /// insertion or deletion in the middle of a dynamic sequence is not required.
     ///
     /// `utils::order_statistic_tree` meets the requirements of <i>Container</i>, <i>AllocatorAwareContainer</i>,
     /// <i>SequenceContainer</i>, <i>ReversibleContainer</i> and [<i>Graph</i>](Graph.html).
-    /// Its interface also draws heavy references from that of `std::set` and `std::map`.
-    /// `utils::order_statistic_tree` is only prevented from being an <i>AssociativeContainer</i> due to
-    /// time complexity of operations and the lack of a `value_comp` member function.
+    /// Its interface also draws heavily on that of `std::set` and `std::map`.
+    /// `utils::order_statistic_tree` is not an <i>AssociativeContainer</i>:
+    /// lookup is by rank rather than by a stored key, `size()` is not constant time,
+    /// and there is no `value_comp` member function.
     ///
     /// <h3>Iterator Invalidation</h3>
     /// All iterators are preserved unless otherwise specified in the documentation of member functions.
@@ -58,8 +59,9 @@ namespace utils {
     /// Throughout the documentation for `utils::order_statistic_tree`,
     /// - @f$N@f$ denotes the `size()` of the current container after (in the case of constructors) or before (in all other cases)
     /// the operation;
+    /// - @f$M@f$ denotes the size of the source range, and @f$K@f$ denotes `other.size()` where a second container is involved;
     /// - @f$R@f$ is @f$O(M)@f$ if the source range satisfies `std::ranges::random_access_range` and `std::ranges::sized_range`,
-    /// and @f$O(M\log M)@f$ otherwise, where @f$M@f$ is the size of the source range.
+    /// and @f$O(M\log M)@f$ otherwise.
     ///
     /// Copy/move construction/assignment of a value or an `Allocator` is considered a unit operation.
     ///
@@ -146,8 +148,9 @@ namespace utils {
         };
         /// @brief Node handle for `utils::order_statistic_tree`.
         ///
-        /// This class has identical interface with its counterpart in the standard library.
-        /// Consult the C++ standard for details.
+        /// This class follows the node-handle interface of `std::set`.
+        /// The stored element is accessed through `value()`.
+        /// Consult the C++ standard for the corresponding `std::set` node handle.
         class node_type {
         public:
             using key_type = key_type;
@@ -1044,8 +1047,8 @@ namespace utils {
         /// is copy-constructed from it:
         ///
         /// (1),(2): Constructs an empty container.\n
-        /// (3),(4): Construct a container which consists of `n` copy-constructed/default-constructed `T`s.\n
-        /// (5)-(7): Constructs a container of which values are constructed from the provided range in order.\n
+        /// (3),(4): Constructs a container which consists of `n` copy-constructed/default-constructed `T`s.\n
+        /// (5)-(7): Constructs a container whose values are constructed from the provided range in order.\n
         /// (8),(9): Copy constructor. Values in the new container are copy-constructed from that in `other`.
         /// If `alloc` is not provided, the allocator is obtained by calling
         /// `allocator_traits::select_on_container_copy_construction(other.get_allocator())`.\n
@@ -1054,9 +1057,9 @@ namespace utils {
         /// `other` is left in a valid but unspecified state.
         ///
         /// <h3>Time Complexity</h3>
-        /// (1),(2),(10),(11): Constant.\n
+        /// (1),(2),(10),(11): @f$O(1)@f$.\n
         /// (3),(4),(8),(9): @f$O(N)@f$.\n
-        /// (5)-(7): @f$R@f$.
+        /// (5)-(7): @f$O(R)@f$.
         /// @{
         // (1)
         constexpr order_statistic_tree() : order_statistic_tree(Allocator()) {}
@@ -1129,7 +1132,7 @@ namespace utils {
         /// before previously allocated storage is deallocated through the stored allocator.
         ///
         /// <h3>Time Complexity</h3>
-        /// Linear in the size of the container.
+        /// @f$O(N)@f$.
         constexpr ~order_statistic_tree() {
             using node_ptr = node::pointer;
             do_destroy(alloc_);
@@ -1155,7 +1158,7 @@ namespace utils {
         /// 3. Destroy all values and deallocate all elements in the old contents using the old allocator.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(N+M)@f$, where @f$N@f$ is `size()` before the assignment and @f$M@f$ is `other.size()`.
+        /// @f$O(N+K)@f$.
         constexpr order_statistic_tree& operator=(const order_statistic_tree& other)
         requires (copy_insertable_into<order_statistic_tree>) {
             Allocator old_alloc(alloc_);
@@ -1181,7 +1184,9 @@ namespace utils {
         /// All iterators to current elements, except `end()`, are invalidated.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(N)@f$, where @f$N@f$ is `size()` before the assignment.
+        /// @f$O(N)@f$ if the allocators compare equal or
+        /// `allocator_traits::propagate_on_container_move_assignment::value` is true;
+        /// otherwise @f$O(N+K)@f$.
         constexpr order_statistic_tree& operator=(order_statistic_tree&& other)
         noexcept(allocator_traits::is_always_equal::value)
         requires (
@@ -1210,7 +1215,7 @@ namespace utils {
         /// Then, `values` are inserted into the container in order.
         /// 
         /// <h3>Time Complexity</h3>
-        /// @f$O(N+M)@f$, where @f$N@f$ is `size()` and @f$M@f$ is `values.size()` before the assignment.
+        /// @f$O(N+M)@f$.
         constexpr order_statistic_tree& operator=(std::initializer_list<T> values) {
             assign_range(std::move(values));
             return *this;
@@ -1226,7 +1231,7 @@ namespace utils {
         /// All iterators to current elements, except `end()`, are invalidated.
         ///
         /// <h3>Time Complexity</h3>
-        /// (1): @f$O(n)@f$.
+        /// (1): @f$O(N+n)@f$.\n
         /// (2)-(4): @f$O(N+R)@f$.
         /// @{
         // (1)
@@ -1278,7 +1283,7 @@ namespace utils {
         /// @brief Returns the value at a given rank.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns The value which has `rank` number of values before it.
         /// @throws std::out_of_range: if `rank >= size()`.
         template <typename Self>
@@ -1290,7 +1295,7 @@ namespace utils {
         ///
         /// The behavior is undefined if `rank >= size()`.
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns The value which has `rank` number of values before it.
         template <typename Self>
         constexpr follow_t<Self, T&> operator[](this Self&& self, size_type rank) noexcept {
@@ -1311,14 +1316,14 @@ namespace utils {
         ///
         /// The behavior is undefined if the container is empty.
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         template <typename Self>
         constexpr follow_t<Self, T&>& front(this Self&& self) noexcept { return *self.begin(); }
         /// @brief Returns a reference to the value stored in the last element of the container.
         ///
         /// The behavior is undefined if the container is empty.
         /// <h3>Time Complexity</h3>
-        /// Constant.
+        /// @f$O(1)@f$.
         template <typename Self>
         constexpr follow_t<Self, T&>& back(this Self&& self) noexcept {
             return self.end_->left ? self.end_->left->get_value() : self.end_->parent->get_value();
@@ -1326,7 +1331,7 @@ namespace utils {
         /// @defgroup order_statistic_treebegin utils::order_statistic_tree::begin, utils::order_statistic_tree::cbegin
         /// @brief Returns an iterator to the first element of the container.
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @{
 
         template <typename Self>
@@ -1342,7 +1347,7 @@ namespace utils {
         ///
         /// The behavior is undefined if the iterator is dereferenced.
         /// <h3>Time Complexity</h3>
-        /// Constant.
+        /// @f$O(1)@f$.
         /// @{
 
         template <typename Self>
@@ -1354,7 +1359,7 @@ namespace utils {
         ///
         /// The iterator points to the last element of the container.
         /// <h3>Time Complexity</h3>
-        /// Constant.
+        /// @f$O(1)@f$.
         /// @{
 
         template <typename Self>
@@ -1367,7 +1372,7 @@ namespace utils {
         /// The iterator points to the element preceding the first element of the container.
         /// The behavior is undefined if the iterator is dereferenced.
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @{
 
         template <typename Self>
@@ -1377,7 +1382,7 @@ namespace utils {
         /// @brief Checks if the container has no elements.
         ///
         /// <h3>Time Complexity</h3>
-        /// Constant.
+        /// @f$O(1)@f$.
         constexpr bool empty() const noexcept { return root_ == end_ && !root_->left; }
     private:
         constexpr size_type do_size(node::pointer nd) const noexcept {
@@ -1387,14 +1392,14 @@ namespace utils {
         /// @brief Returns the number of elements the container currently holds.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         constexpr size_type size() const noexcept {
             return do_size(root_) - 1; // minus one for sentinel
         }
         /// @brief Returns the theoretical maximum number of elements the container can hold.
         ///
         /// <h3>Time Complexity</h3>
-        /// Constant.
+        /// @f$O(1)@f$.
         constexpr size_type max_size() const noexcept {
             typename node::allocator_type node_alloc(alloc_);
             return std::min<size_type>(
@@ -1408,12 +1413,15 @@ namespace utils {
         /// @brief Returns the height of the tree structure.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         constexpr size_type height() const noexcept { return do_height(root_); }
         /// @brief Erases all elements currently held by the container.
         ///
+        /// <h3>Iterator Invalidation</h3>
+        /// All iterators to current elements, except `end()`, are invalidated.
+        ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(N)@f$.
         constexpr void clear() {
             detach_sentinel();
             do_clear(root_);
@@ -1500,7 +1508,7 @@ namespace utils {
         /// (5),(6): Inserts the constructed value before the given element.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns An iterator to the newly constructed value.
         /// @{
         // (1)
@@ -1548,7 +1556,7 @@ namespace utils {
         ///
         /// The effects are equivalent to calling `*emplace(begin(), std::forward<Args>(args)...)`.
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns A reference to the newly constructed value.
         template <typename... Args>
         requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
@@ -1562,7 +1570,7 @@ namespace utils {
         ///
         /// The effects are equivalent to calling `*emplace(std::forward<Args>(args)...)`.
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns A reference to the newly constructed value.
         template <typename... Args>
         requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
@@ -1572,16 +1580,18 @@ namespace utils {
         /// @defgroup order_statistic_treeinsert utils::order_statistic_tree::insert, utils::order_statistic_tree::insert_range
         /// @brief Inserts value(s) into the container.
         ///
-        /// For each overload, there are three variants which, respectively, take
+        /// Most overloads have three variants which, respectively, take
         /// 1. a value or a range of values,
         /// 2. a `rank` and a value or a range of values,
         /// 3. a `pos` and a value or a range of values.
         ///
-        /// [1] inserts the given value(s) at the back, while [2] and [3] inserts the given value(s) before the specified position.
+        /// [1] inserts the given value(s) at the back, while [2] and [3] insert the given value(s) before the specified position.
         /// For [2], the behavior is undefined if `rank > size()`.
+        /// Fill insertion has no back overload, because `insert(n, value)` would clash with `insert(rank, value)`.
+        /// Use `append_range` with `std::views::repeat` instead.
         ///
         /// (1)-(3): Constructs a `T` from `value` before inserting it into the container.\n
-        /// (4),(5): Inserts `n` values, each constructed from `value`.
+        /// (4),(5): Inserts `n` values, each constructed from `value`.\n
         /// (6)-(8): For each `value` from `it` to `sent` in order,
         /// a `T` is constructed from `value` before it is inserted into the container.\n
         /// (9)-(11): Each `T` in `values` is inserted into the container in order.\n
@@ -1591,15 +1601,11 @@ namespace utils {
         /// a `T` is constructed from `value` before it is inserted into the container.
         ///
         /// <h3>Time Complexity</h3>
-        /// Here, @f$N@f$ denotes the current `size()` and @f$M@f$ denotes the number of elements in the given range.
-        ///
         /// (1)-(3),(12)-(14): @f$O(\log N)@f$.\n
         /// (4),(5): @f$O(n+\log(N+n))@f$.\n
         /// (6)-(11),(15)-(17): @f$O(R+\log(N+M))@f$.
         /// @returns An iterator to the first inserted element, or the element at the specified position if no elements are inserted.
         /// For (12), the returned struct contains such an iterator.
-        /// @note [1] is not available for the second set of overloads ((4),(5)) because its signature would clash with (2).
-        /// Use `prepend_range` and `std::views::repeat` instead.
         /// @{
         // (1)
         template <typename P>
@@ -1738,7 +1744,7 @@ namespace utils {
         /// The effects are equivalent to calling `insert(begin(), std::forward<decltype(value)>(value))`.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @{
 
         constexpr void push_front(const T& value)
@@ -1752,7 +1758,7 @@ namespace utils {
         /// The effects are equivalent to calling `insert(std::forward<decltype(value)>(value))`.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @{
 
         constexpr void push_back(const T& value)
@@ -1791,7 +1797,7 @@ namespace utils {
         /// Iterators to erased elements are invalidated.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(M+\log N)@f$, where @f$N@f$ is `size()` and @f$M@f$ is the number of elements removed.
+        /// @f$O(E+\log N)@f$, where @f$E@f$ is the number of elements removed.
         /// @returns An iterator to the element immediately succeeding the last removed element,
         /// or `end()` if the last element is removed.
         /// @{
@@ -1842,7 +1848,7 @@ namespace utils {
         /// The behavior is undefined if `empty()` is true.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         constexpr void pop_front() {
             extract_front_traverser tr;
             do_traverse(tr, extract_strategy(), root_);
@@ -1855,7 +1861,7 @@ namespace utils {
         /// The behavior is undefined if `empty()` is true.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         constexpr void pop_back() { erase(); }
         /// @brief Exchange contents with another `utils::order_statistic_tree`.
         ///
@@ -1863,6 +1869,9 @@ namespace utils {
         ///
         /// <h3>Iterator Invalidation</h3>
         /// Iterators to `*this` and `other` now belong to one another.
+        ///
+        /// <h3>Time Complexity</h3>
+        /// @f$O(1)@f$.
         constexpr void swap(order_statistic_tree& other) noexcept(allocator_traits::is_always_equal::value) {
             if constexpr (allocator_traits::propagate_on_container_swap::value) {
                 using std::swap;
@@ -1874,11 +1883,12 @@ namespace utils {
         /// @brief Extract the specified element from the container without destruction or deallocation.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns A `node_type` which owns the dangling element,
         /// which can be later inserted into another `utils::order_statistic_tree`.
         ///
         /// <h3>Iterator Invalidation</h3>
+        /// Iterators to the extracted element are invalidated.
         ///
         /// @{
 
@@ -1925,7 +1935,7 @@ namespace utils {
         /// The pivot value itself is destroyed during the process.
         /// 
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns The new `utils::order_statistic_tree` formed from elements ranked after the pivot.
         ///
         /// <h3>Iterator Invalidation</h3>
@@ -1966,7 +1976,7 @@ namespace utils {
         /// The behavior is undefined if `get_allocator() != other.get_allocator()`.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log(N+M))@f$, where @f$N@f$ is `size()` and @f$M@f$ is `other.size()`.
+        /// @f$O(\log(N+K))@f$.
         ///
         /// <h3>Iterator Invalidation</h3>
         /// The ownership of iterators to the elements of `other` is transferred to `*this`.
@@ -2000,7 +2010,7 @@ namespace utils {
         /// @brief Counts the number of elements at the specified rank.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns `0` or `1` depending on if `rank` exists in the container.
         constexpr size_type count(size_type rank) const noexcept { return rank < size(); }
         /// @brief Returns an iterator to the element at the specified `rank`.
@@ -2008,7 +2018,7 @@ namespace utils {
         /// If `rank >= size()`, `end()` is returned.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         template <typename Self>
         constexpr auto find(this Self&& self, size_type rank) noexcept {
             return iterator_base<Self&>(self.do_find(rank));
@@ -2016,14 +2026,14 @@ namespace utils {
         /// @brief Returns if `rank` exists in the container.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         constexpr bool contains(size_type rank) const noexcept { return rank < size(); }
         /// @brief Returns an iterator to the first element at the specified `rank`.
         ///
         /// If `rank >= size()`, `end()` is returned.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         template <typename Self>
         constexpr auto lower_bound(this Self&& self, size_type rank) noexcept {
             return self.find(rank);
@@ -2033,7 +2043,7 @@ namespace utils {
         /// If `rank + 1 >= size()`, `end()` is returned.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         template <typename Self>
         constexpr auto upper_bound(this Self&& self, size_type rank) noexcept {
             return self.find(rank + 1);
@@ -2041,7 +2051,7 @@ namespace utils {
         /// @brief Returns a pair of iterators bounding the range of elements at the specified `rank`.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$, where @f$N@f$ is the current `size()`.
+        /// @f$O(\log N)@f$.
         /// @returns `{lower_bound(rank), upper_bound(rank)}`.
         template <typename Self>
         constexpr auto equal_range(this Self&& self, size_type rank) noexcept {
@@ -2080,8 +2090,8 @@ namespace utils {
 
         /// @brief Checks if two `utils::order_statistic_tree`s have equal contents.
         ///
-        /// `lhs` are `rhs` are equal if and only if they have the same number of values,
-        /// and each pair of values compare equal in order.
+        /// `lhs` and `rhs` are equal if and only if they have the same number of values,
+        /// and each pair of values compares equal in order.
         template <std::equality_comparable U, typename UAlloc>
         friend constexpr bool operator==(
             const order_statistic_tree<U, UAlloc>& lhs, const order_statistic_tree<U, UAlloc>& rhs) {
