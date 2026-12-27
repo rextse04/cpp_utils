@@ -165,6 +165,7 @@ static void clear_check(OST& t) {
     BOOST_CALL_TEST_PROC(empty_check, t);
 }
 
+BOOST_AUTO_TEST_SUITE(basic_tests)
 BOOST_AUTO_TEST_CASE(constructor_test) {
     {
         const OST t;
@@ -750,6 +751,7 @@ BOOST_AUTO_TEST_CASE(sequence_container_test) {
         BOOST_CALL_TEST_PROC(contents_check, empty, std::vector<std::string>{"only"});
     }
 }
+BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(edge_tests)
 BOOST_AUTO_TEST_CASE(edge_self_assignment_test) {
