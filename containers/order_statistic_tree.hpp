@@ -37,7 +37,9 @@ namespace utils {
     ///
     /// `utils::order_statistic_tree` meets the requirements of <i>Container</i>, <i>AllocatorAwareContainer</i>,
     /// <i>SequenceContainer</i>, <i>ReversibleContainer</i> and [<i>Graph</i>](Graph.html),
-    /// except that accessing the first element takes logarithmic time.
+    /// except that `begin()`, `cbegin()`, `front()`, `rend()`, and `crend()` take logarithmic time.
+    /// The optional sequence operations `emplace_front()`, `emplace_back()`, `push_front()`, `push_back()`,
+    /// `pop_front()`, `pop_back()`, `operator[]`, and `at()` also take logarithmic time.
     /// Its interface also draws heavily on that of `std::set` and `std::map`.
     /// However, `utils::order_statistic_tree` is not an <i>AssociativeContainer</i>:
     /// lookup is by rank rather than by a stored key, and there is no `value_comp` member function.
@@ -1101,7 +1103,8 @@ namespace utils {
         /// Regardless, `other` is left in a valid but unspecified state.
         ///
         /// <h3>Time Complexity</h3>
-        /// (1),(2),(10),(11): @f$O(1)@f$.\n
+        /// (1),(2),(10): @f$O(1)@f$.\n
+        /// (11): @f$O(1)@f$ if the allocators compare equal, and @f$O(K)@f$ otherwise.\n
         /// (3),(4),(8),(9): @f$O(N)@f$.\n
         /// (5)-(7): @f$O(R)@f$.
         /// @{
@@ -1412,7 +1415,7 @@ namespace utils {
         /// @defgroup order_statistic_treerend utils::order_statistic_tree::rend, utils::order_statistic_tree::crend
         /// @brief Returns an iterator to one past the last element of the reverse range.
         ///
-        /// The iterator points to the element preceding the first element of the container.
+        /// The returned iterator is `std::reverse_iterator(begin())`.
         /// The behavior is undefined if the iterator is dereferenced.
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$.
@@ -2046,6 +2049,7 @@ namespace utils {
         ///     if (/* overload (3) */) insert(pos, std::move(nh));
         /// }
         /// ```
+        /// For (1), `end()` and `other.end()` are also swapped.
         ///
         /// The behavior is undefined if `get_allocator() != other.get_allocator()`.
         ///
@@ -2185,8 +2189,8 @@ namespace utils {
         /// The return value is produced as if by
         /// `std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way)`.
         /// If none of the following is satisfied, the behavior is undefined:
-        /// 1. `T` satisfies `std::three_way_comparable`.
-        /// 2. `<` is defined for values of (possibly const-qualified) `T`, and induces a total ordering.
+        /// 1. `U` satisfies `std::three_way_comparable`.
+        /// 2. `<` is defined for values of (possibly const-qualified) `U`, and induces a total ordering.
         ///
         /// <h3>Time Complexity</h3>
         /// @f$O(N)@f$, where @f$N@f$ is the size of the larger container.
