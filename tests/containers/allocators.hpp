@@ -15,7 +15,12 @@
 
 // Pathological allocators for container tests.
 //
-// Each allocator below meets [allocator.requirements.general] and
+// These are valid allocators with deliberately awkward behavior, so a container
+// can be checked against cases that std::allocator never produces:
+// unequal instances, propagation flags, a fresh allocator on copy construction,
+// a small max_size, allocation failure, poisoned freed storage, and fancy pointers.
+//
+// Each allocator meets [allocator.requirements.general] and
 // [allocator.requirements.completeness]:
 // - value_type, allocate, deallocate, and a converting constructor are provided;
 // - optional members are either omitted, so allocator_traits supplies the default,
@@ -30,11 +35,26 @@
 // addressof(*(p + n)) == addressof(*p) + n.
 // pointer_traits::pointer_to is provided because [allocator.requirements.general]
 // requires that expression to be well-formed.
+//
+// Typical use:
+//   allocation_registry& registry = fresh_registry();
+//   tracking_allocator<T> alloc(registry);
+//   // ... use a container with alloc ...
+//   registry.clean(); // true if every allocation was released by the same registry
 
 namespace utils::test {
     struct allocation_registry;
     std::map<void*, allocation_registry*>& allocation_owners();
 
+    // Bookkeeping shared by every allocator instance that compares equal.
+    // allocations/deallocations count successful allocate/deallocate calls.
+    // constructs/destroys count construct/destroy calls.
+    // mismatches counts deallocations of an unknown pointer, a pointer owned by
+    // another registry, or a pointer released with the wrong element count.
+    // allocation_limit makes the next allocate throw std::bad_alloc once that
+    // many allocations have already succeeded.
+    // max_allocation is the value returned by max_size(); larger requests throw.
+    // poison, when true, fills freed storage with 0xDD.
     struct allocation_registry {
         struct record {
             std::size_t bytes;
@@ -83,6 +103,7 @@ namespace utils::test {
             ++deallocations;
         }
 
+        // True when nothing is still allocated and no deallocate mismatch was seen.
         bool clean() const noexcept {
             return live.empty() && mismatches == 0 && allocations == deallocations;
         }
@@ -93,18 +114,26 @@ namespace utils::test {
         return owners;
     }
 
+    // Default registry for one Options set. Default-constructed allocators of
+    // that set share it, so they compare equal, matching the container rule
+    // that a default-constructed container's allocator equals Alloc().
     template <typename Options>
     allocation_registry& shared_registry() {
         static allocation_registry registry;
         return registry;
     }
 
+    // Allocates a registry that lives until process exit. Used when a test needs
+    // an allocation domain that is unequal to every other domain.
     inline allocation_registry& retained_registry() {
         static std::vector<std::unique_ptr<allocation_registry>> registries;
         registries.push_back(std::make_unique<allocation_registry>());
         return *registries.back();
     }
 
+    // Default behavior: stateful and not always equal, no propagation on
+    // assignment or swap, copy construction keeps the source allocator,
+    // raw pointers, and freed storage is left unchanged.
     struct allocator_options {
         static constexpr bool propagate_on_container_copy_assignment = false;
         static constexpr bool propagate_on_container_move_assignment = false;
@@ -115,28 +144,36 @@ namespace utils::test {
         static constexpr bool poison_freed_storage = false;
     };
 
+    // Copy assignment, move assignment, and swap all take the other container's allocator.
     struct propagating_options : allocator_options {
         static constexpr bool propagate_on_container_copy_assignment = true;
         static constexpr bool propagate_on_container_move_assignment = true;
         static constexpr bool propagate_on_container_swap = true;
     };
 
+    // Every instance compares equal and may deallocate storage from any other instance.
     struct always_equal_options : allocator_options {
         static constexpr bool is_always_equal = true;
     };
 
+    // A copied container receives a new allocation domain instead of the source allocator.
     struct fresh_copy_options : allocator_options {
         static constexpr bool copy_construction_keeps_allocator = false;
     };
 
+    // allocate returns fancy_pointer rather than a raw pointer.
     struct fancy_options : allocator_options {
         static constexpr bool fancy_pointer = true;
     };
 
+    // deallocate overwrites the released storage with 0xDD.
     struct poison_options : allocator_options {
         static constexpr bool poison_freed_storage = true;
     };
 
+    // Pointer wrapper used by fancy_allocator. Construction from a raw pointer
+    // is explicit, so a container cannot silently mix T* with this type.
+    // void and const void specializations below are the allocator's void pointers.
     template <typename T>
     class fancy_pointer {
     public:
@@ -273,6 +310,7 @@ namespace utils::test {
     };
 }
 
+// Lets std::to_address and pointer_traits::pointer_to work with fancy_pointer.
 template <typename T>
 struct std::pointer_traits<utils::test::fancy_pointer<T>> {
     using pointer = utils::test::fancy_pointer<T>;
@@ -290,6 +328,10 @@ struct std::pointer_traits<utils::test::fancy_pointer<T>> {
 };
 
 namespace utils::test {
+    // Allocator whose behavior is selected by Options.
+    // Instances compare equal when they share a registry, except that
+    // is_always_equal makes every instance compare equal.
+    // Pass an explicit registry to keep one test's allocations separate.
     template <typename T, typename Options = allocator_options>
     class pathological_allocator {
     public:
@@ -334,6 +376,7 @@ namespace utils::test {
         }
 
         pointer allocate(size_type n) { return allocate(n, const_void_pointer{}); }
+        // The hint is accepted and ignored, which the allocator requirements allow.
         pointer allocate(size_type n, const_void_pointer) {
             if (n == 0) return pointer{};
             if (n > std::numeric_limits<size_type>::max() / sizeof(T)) throw std::bad_array_new_length();
@@ -358,6 +401,7 @@ namespace utils::test {
             ++registry_->destroys;
         }
 
+        // Returns *this, or a fresh unequal allocator when Options asks for that.
         pathological_allocator select_on_container_copy_construction() const {
             if constexpr (Options::copy_construction_keeps_allocator || Options::is_always_equal) {
                 return *this;
@@ -396,24 +440,33 @@ namespace utils::test {
         friend class pathological_allocator;
     };
 
+    // Stateful allocator with raw pointers and no propagation. The usual choice
+    // for checking that a container deallocates through the allocator that allocated.
     template <typename T>
     using tracking_allocator = pathological_allocator<T, allocator_options>;
 
+    // Same tracking behavior, but assignment and swap replace the stored allocator.
     template <typename T>
     using propagating_allocator = pathological_allocator<T, propagating_options>;
 
+    // Instances always compare equal, even when they were constructed separately.
     template <typename T>
     using always_equal_allocator = pathological_allocator<T, always_equal_options>;
 
+    // Copy construction of a container gets a new allocator, unequal to the source.
     template <typename T>
     using fresh_copy_allocator = pathological_allocator<T, fresh_copy_options>;
 
+    // Returns fancy_pointer. Useful for catching code that assumes a raw pointer
+    // or that takes the address of a pointer with operator&.
     template <typename T>
     using fancy_allocator = pathological_allocator<T, fancy_options>;
 
+    // Tracking allocator that poisons storage on deallocate.
     template <typename T>
     using poison_allocator = pathological_allocator<T, poison_options>;
 
+    // New registry, unequal to the default registry and to every other fresh registry.
     inline allocation_registry& fresh_registry() {
         return retained_registry();
     }
