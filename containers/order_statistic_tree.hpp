@@ -38,9 +38,8 @@ namespace utils {
     /// `utils::order_statistic_tree` meets the requirements of <i>Container</i>, <i>AllocatorAwareContainer</i>,
     /// <i>SequenceContainer</i>, <i>ReversibleContainer</i> and [<i>Graph</i>](Graph.html).
     /// Its interface also draws heavily on that of `std::set` and `std::map`.
-    /// `utils::order_statistic_tree` is not an <i>AssociativeContainer</i>:
-    /// lookup is by rank rather than by a stored key, `size()` is not constant time,
-    /// and there is no `value_comp` member function.
+    /// However, `utils::order_statistic_tree` is not an <i>AssociativeContainer</i>:
+    /// lookup is by rank rather than by a stored key, and there is no `value_comp` member function.
     ///
     /// <h3>Iterator Invalidation</h3>
     /// All iterators are preserved unless otherwise specified in the documentation of member functions.
@@ -354,7 +353,7 @@ namespace utils {
     private:
         [[no_unique_address]] Allocator alloc_;
         node::pointer root_, end_;
-        size_type size_, height_;
+        size_type size_, height_; // including the sentinel node
 
         // parent and hint can be nullptr
         constexpr node::pointer make_node(node::pointer parent, allocator_traits::const_void_pointer hint) {
@@ -1059,8 +1058,8 @@ namespace utils {
         constexpr order_statistic_tree(move_constructor_t, order_statistic_tree&& other, Alloc&& alloc) :
             alloc_(std::forward<Alloc>(alloc)), root_(other.root_), end_(other.end_), size_(other.size_), height_(other.height_) {
             other.root_ = other.end_ = other.make_node(nullptr);
-            other.size_ = 0;
-            other.height_ = 0;
+            other.size_ = 1;
+            other.height_ = 1;
         }
     public:
         /// @defgroup order_statistic_treeconstructors utils::order_statistic_tree::order_statistic_tree
@@ -1137,10 +1136,10 @@ namespace utils {
                 other.end_->parent->right = other.end_->left;
                 const build_result result = build_from_other(other.root_, cast<const T&>());
                 root_ = result.root;
-                end_ = result.max->right = make_node(end_);
+                end_ = result.max->right = make_node(result.max);
                 size_ = other.size_;
                 height_ = other.height_;
-                other.end_->parent->right = end_;
+                other.end_->parent->right = other.end_;
             }
         }
         // (10)
@@ -1412,7 +1411,7 @@ namespace utils {
         /// @brief Returns the number of elements the container currently holds.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$.
+        /// @f$O(1)@f$.
         constexpr size_type size() const noexcept {
             return size_ - 1; // minus one for sentinel
         }
@@ -1428,7 +1427,7 @@ namespace utils {
         /// @brief Returns the height of the tree structure.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$.
+        /// @f$O(1)@f$.
         constexpr size_type height() const noexcept { return height_; }
         /// @brief Erases all elements currently held by the container.
         ///
@@ -1501,7 +1500,7 @@ namespace utils {
             height_ += extract_max(end_, root_);
             difference_type dh;
             std::tie(root_, dh) = do_join(end_, root_, r, rh - height_);
-            height_ += dh;
+            height_ = std::max(height_, rh) + dh;
             height_ += do_extract(end_, root_).dh;
             height_ += insert_max(end_, root_);
             size_ += rz;
@@ -1511,7 +1510,7 @@ namespace utils {
             const split_strategy::result_type& split_result, const build_result& build_result) noexcept {
             const auto& [pivot, l, r, h, lz, lh, rh] = split_result;
             const auto& [m, mmin, mmax, mz, mh] = build_result;
-            size_type dh;
+            difference_type dh;
             std::tie(root_, dh) = do_join(pivot, m, r, rh - mh);
             height_ = std::max(mh, rh) + dh;
             height_ += extract_max(end_, root_);
@@ -2036,13 +2035,18 @@ namespace utils {
         /// @brief Merges with `other` at the back of the container.
         constexpr void merge(order_statistic_tree& other) noexcept {
             using std::swap;
-            extract_max(end_, root_);
+            height_ += extract_max(end_, root_);
             [[assume(other.root_)]];
-            std::tie(root_, std::ignore) = do_join(end_, root_, other.root_, other.height() - height());
-            do_extract(end_, root_);
+            difference_type dh;
+            std::tie(root_, dh) = do_join(end_, root_, other.root_, other.height_ - height_);
+            height_ = std::max(height_, other.height_) + dh;
+            height_ += do_extract(end_, root_).dh;
             swap(end_, other.end_);
+            size_ += other.size();
             other.root_ = other.end_;
             make_leaf(other.end_);
+            other.size_ = 1;
+            other.height_ = 1;
         }
         // (2)
         /// @brief Merges with `other` before the element at the specified `rank`.
