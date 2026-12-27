@@ -68,6 +68,7 @@ namespace utils {
     /// Copy/move construction/assignment of a value or an `Allocator` is considered a unit operation.
     ///
     /// @ctad{utilsorder_statistic_treectad}
+    /// @helper{utilsorder_statistic_treehelper}
     /// @tparam T: Type of values.
     /// @tparam Allocator: An <i>Allocator</i> of `T`.
     /// The container acquires/releases memory and constructs/destroys elements in that memory through `Allocator`.
@@ -2167,39 +2168,6 @@ namespace utils {
         /// @brief Returns a functor for comparing ranks.
         /// @returns `key_compare()`.
         static constexpr key_compare key_comp() noexcept { return {}; }
-        /// @defgroup order_statistic_treecmp operator==,<=>(utils::order_statistic_tree)
-        /// @brief Comparison functions.
-        /// @{
-
-        /// @brief Checks if two `utils::order_statistic_tree`s have equal contents.
-        ///
-        /// `lhs` and `rhs` are equal if and only if they have the same number of values,
-        /// and each pair of values compares equal in order.
-        ///
-        /// <h3>Time Complexity</h3>
-        /// @f$O(1)@f$ if sizes differ, and @f$O(N)@f$ otherwise, where @f$N@f$ is the size of the larger container.
-        template <std::equality_comparable U, typename UAlloc>
-        friend constexpr bool operator==(
-            const order_statistic_tree<U, UAlloc>& lhs, const order_statistic_tree<U, UAlloc>& rhs) {
-            if (lhs.size_ != rhs.size_) return false;
-            return ranges::equal(lhs, rhs);
-        }
-        /// @brief Compares the contents of two `utils::order_statistic_tree`s lexicographically.
-        ///
-        /// The return value is produced as if by
-        /// `std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way)`.
-        /// If none of the following is satisfied, the behavior is undefined:
-        /// 1. `U` satisfies `std::three_way_comparable`.
-        /// 2. `<` is defined for values of (possibly const-qualified) `U`, and induces a total ordering.
-        ///
-        /// <h3>Time Complexity</h3>
-        /// @f$O(N)@f$, where @f$N@f$ is the size of the larger container.
-        template <typename U, typename UAlloc>
-        friend constexpr synth_three_way_result_t<T> operator<=>(
-            const order_statistic_tree<U, UAlloc>& lhs, const order_statistic_tree<U, UAlloc>& rhs) {
-            return std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way);
-        }
-        /// @}
     };
     /// @defgroup utilsorder_statistic_treectad Deduction Guides for utils::order_statistic_tree
     /// @{
@@ -2211,5 +2179,36 @@ namespace utils {
     template <ranges::input_range R, typename Allocator = std::allocator<ranges::range_value_t<R>>>
     order_statistic_tree(std::from_range_t, R&&, Allocator = Allocator())
     -> order_statistic_tree<ranges::range_value_t<R>, Allocator>;
+    /// @}
+    /// @defgroup utilsorder_statistic_treehelper Helper Constructs for utils::order_statistic_tree
+    /// @{
+
+    /// @brief Checks if two `utils::order_statistic_tree`s have equal contents.
+    ///
+    /// `lhs` and `rhs` are equal if and only if they have the same number of values,
+    /// and each pair of values compares equal in order.
+    ///
+    /// <h3>Time Complexity</h3>
+    /// @f$O(1)@f$ if sizes differ, and @f$O(N)@f$ otherwise, where @f$N@f$ is the size of the larger container.
+    template <std::equality_comparable T, typename Alloc>
+    constexpr bool operator==(const order_statistic_tree<T, Alloc>& lhs, const order_statistic_tree<T, Alloc>& rhs) {
+        if (lhs.size() != rhs.size()) return false;
+        return ranges::equal(lhs, rhs);
+    }
+    /// @brief Compares the contents of two `utils::order_statistic_tree`s lexicographically.
+    ///
+    /// The return value is produced as if by
+    /// `std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way)`.
+    /// If none of the following is satisfied, the behavior is undefined:
+    /// 1. `T` satisfies `std::three_way_comparable`.
+    /// 2. `<` is defined for values of (possibly const-qualified) `T`, and induces a total ordering.
+    ///
+    /// <h3>Time Complexity</h3>
+    /// @f$O(N)@f$, where @f$N@f$ is the size of the larger container.
+    template <typename T, typename Alloc>
+    constexpr synth_three_way_result_t<T> operator<=>(
+        const order_statistic_tree<T, Alloc>& lhs, const order_statistic_tree<T, Alloc>& rhs) {
+        return std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way);
+    }
     /// @}
 }

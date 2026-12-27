@@ -133,6 +133,7 @@ namespace utils {
     /// `multiplies(a,n)` is equivalent to @f$\sum_{i=1}^n a@f$ (with respect to `sum()`).
     ///
     /// @ctad{utilssegment_treectad}
+    /// @helper{utilssegment_treehelper}
     /// @tparam Key: Type of keys
     /// @tparam T: Type of mapped values
     /// @tparam Compare: Functor type for comparing keys that satisfies <i>Compare</i>
@@ -1226,7 +1227,7 @@ namespace utils {
         typename STT::Compare, typename STT::Sum, typename STT::Identity, typename STT::KeyContainer, typename STT::MappedContainer>;
     /// @}
 }
-/// @defgroup utilssegment_treehelper Helper Classes for utils::segment_tree
+/// @defgroup utilssegment_treehelper Helper Constructs for utils::segment_tree
 /// @{
 
 /// @brief `utils::segment_tree` supports <i>uses-allocator construction</i>.
