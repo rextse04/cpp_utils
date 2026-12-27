@@ -36,7 +36,8 @@ namespace utils {
     /// insertion or deletion in the middle of a dynamic sequence is not required.
     ///
     /// `utils::order_statistic_tree` meets the requirements of <i>Container</i>, <i>AllocatorAwareContainer</i>,
-    /// <i>SequenceContainer</i>, <i>ReversibleContainer</i> and [<i>Graph</i>](Graph.html).
+    /// <i>SequenceContainer</i>, <i>ReversibleContainer</i> and [<i>Graph</i>](Graph.html),
+    /// except that accessing the first element takes logarithmic time.
     /// Its interface also draws heavily on that of `std::set` and `std::map`.
     /// However, `utils::order_statistic_tree` is not an <i>AssociativeContainer</i>:
     /// lookup is by rank rather than by a stored key, and there is no `value_comp` member function.
@@ -269,7 +270,7 @@ namespace utils {
         /// @brief An `std::bidirectional_iterator` and <i>ConstexprIterator</i> to `const value_type`.
         using const_iterator = iterator_base<const order_statistic_tree&>;
         using reverse_iterator = std::reverse_iterator<iterator>;
-        using reverse_const_iterator = std::reverse_iterator<const_iterator>;
+        using const_reverse_iterator = std::reverse_iterator<const_iterator>;
         using insert_return_type = insert_return_type<iterator, node_type>;
         using traverse_direction_type = binary_tree_traverse_direction_type;
         static constexpr std::array<std::size_t, 1> possible_degrees{2};
@@ -1053,10 +1054,27 @@ namespace utils {
         constexpr order_statistic_tree(node::pointer root, node::pointer end, size_type size, size_type height, const Allocator& alloc)
         noexcept(std::is_nothrow_copy_constructible_v<Allocator>) :
             alloc_(alloc), root_(root), end_(end), size_(size), height_(height) { root_->parent = nullptr; }
-        static constexpr struct move_constructor_t{} move_constructor{};
-        template <typename Alloc>
-        constexpr order_statistic_tree(move_constructor_t, order_statistic_tree&& other, Alloc&& alloc) :
-            alloc_(std::forward<Alloc>(alloc)), root_(other.root_), end_(other.end_), size_(other.size_), height_(other.height_) {
+        template <typename F>
+        constexpr void do_build_construct(const order_statistic_tree& other, F&& cast) {
+            if (other.root_ == other.end_) {
+                root_ = end_ = make_node(nullptr);
+                size_ = 1;
+                height_ = 1;
+            } else {
+                other.end_->parent->right = other.end_->left;
+                const build_result result = build_from_other(other.root_, std::forward<F>(cast));
+                root_ = result.root;
+                end_ = result.max->right = make_node(result.max);
+                size_ = other.size_;
+                height_ = other.height_;
+                other.end_->parent->right = other.end_;
+            }
+        }
+        constexpr void do_move_construct(order_statistic_tree&& other) {
+            root_ = other.root_;
+            end_ = other.end_;
+            size_ = other.size_;
+            height_ = other.height_;
             other.root_ = other.end_ = other.make_node(nullptr);
             other.size_ = 1;
             other.height_ = 1;
@@ -1074,9 +1092,13 @@ namespace utils {
         /// (8),(9): Copy constructor. Values in the new container are copy-constructed from that in `other`.
         /// If `alloc` is not provided, the allocator is obtained by calling
         /// `allocator_traits::select_on_container_copy_construction(other.get_allocator())`.\n
-        /// (10),(11): Move constructor. Ownership of elements in `other` is transferred to the new container.
+        /// (10),(11): Move constructor.
         /// If `alloc` is not provided, the allocator is move-constructed from that of `other` as well.
-        /// `other` is left in a valid but unspecified state.
+        /// If `get_allocator() == other.get_allocator()` after the construction of the stored allocator,
+        /// ownership of iterators of `other`, including `other.end()`, is transferred to the new container.
+        /// Otherwise, values in the new container are move-constructed from that in `other`,
+        /// and ownership of iterators of `other` is unaffected.
+        /// Regardless, `other` is left in a valid but unspecified state.
         ///
         /// <h3>Time Complexity</h3>
         /// (1),(2),(10),(11): @f$O(1)@f$.\n
@@ -1128,26 +1150,20 @@ namespace utils {
         // (9)
         constexpr order_statistic_tree(const order_statistic_tree& other, const Allocator& alloc)
         requires (copy_insertable_into<order_statistic_tree>) : alloc_(alloc) {
-            if (other.root_ == other.end_) {
-                root_ = end_ = make_node(nullptr);
-                size_ = 1;
-                height_ = 1;
-            } else {
-                other.end_->parent->right = other.end_->left;
-                const build_result result = build_from_other(other.root_, cast<const T&>());
-                root_ = result.root;
-                end_ = result.max->right = make_node(result.max);
-                size_ = other.size_;
-                height_ = other.height_;
-                other.end_->parent->right = other.end_;
-            }
+            do_build_construct(other, cast<const T&>());
         }
         // (10)
-        constexpr order_statistic_tree(order_statistic_tree&& other) :
-            order_statistic_tree(move_constructor, std::move(other), std::move(other.alloc_)) {}
+        constexpr order_statistic_tree(order_statistic_tree&& other) : alloc_(std::move(other.alloc_)) {
+            do_move_construct(std::move(other));
+        }
         // (11)
-        constexpr order_statistic_tree(order_statistic_tree&& other, const Allocator& alloc) :
-            order_statistic_tree(move_constructor, std::move(other), alloc) {}
+        constexpr order_statistic_tree(order_statistic_tree&& other, const Allocator& alloc) : alloc_(alloc) {
+            if (alloc_ == other.alloc_) {
+                do_move_construct(std::move(other));
+            } else {
+                do_build_construct(other, cast<T&&>());
+            }
+        }
         /// @}
         /// @brief Destructor.
         ///
@@ -1303,6 +1319,9 @@ namespace utils {
         }
         /// @}
         /// @brief Returns a copy of the stored allocator.
+        ///
+        /// <h3>Time Complexity</h3>
+        /// @f$O(1)@f$.
         constexpr allocator_type get_allocator() const noexcept { return alloc_; }
         /// @brief Returns the value at a given rank.
         ///
@@ -1388,7 +1407,7 @@ namespace utils {
 
         template <typename Self>
         constexpr auto rbegin(this Self&& self) noexcept { return std::reverse_iterator(self.end()); }
-        constexpr reverse_const_iterator crbegin() const noexcept { return rbegin(); }
+        constexpr const_reverse_iterator crbegin() const noexcept { return rbegin(); }
         /// @}
         /// @defgroup order_statistic_treerend utils::order_statistic_tree::rend, utils::order_statistic_tree::crend
         /// @brief Returns an iterator to one past the last element of the reverse range.
@@ -1401,7 +1420,7 @@ namespace utils {
 
         template <typename Self>
         constexpr auto rend(this Self&& self) noexcept { return std::reverse_iterator(self.begin()); }
-        constexpr reverse_const_iterator crend() const noexcept { return rend(); }
+        constexpr const_reverse_iterator crend() const noexcept { return rend(); }
         /// @}
         /// @brief Checks if the container has no elements.
         ///
@@ -1425,6 +1444,9 @@ namespace utils {
                 node::allocator_traits::max_size(node_alloc), (size_type{1} << size_type_bits) - 1);
         }
         /// @brief Returns the height of the tree structure.
+        ///
+        /// Note that the tree structure always contains a sentinel node.
+        /// Therefore, an empty container has height `1`.
         ///
         /// <h3>Time Complexity</h3>
         /// @f$O(1)@f$.
@@ -1905,6 +1927,9 @@ namespace utils {
         /// @brief Exchange contents with another `utils::order_statistic_tree`.
         ///
         /// No copy, move and swap operations are performed on individual elements.
+        /// The behavior is undefined if none of the following is satisfied:
+        /// 1. `allocator_traits::propagate_on_container_swap::value` is `true`.
+        /// 2. `get_allocator() == other.get_allocator()`.
         ///
         /// <h3>Iterator Invalidation</h3>
         /// Iterators to `*this` and `other` now belong to one another.
@@ -2064,7 +2089,7 @@ namespace utils {
         /// @brief Counts the number of elements at the specified rank.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$.
+        /// @f$O(1)@f$.
         /// @returns `0` or `1` depending on if `rank` exists in the container.
         constexpr size_type count(size_type rank) const noexcept { return rank < size(); }
         /// @brief Returns an iterator to the element at the specified `rank`.
@@ -2080,7 +2105,7 @@ namespace utils {
         /// @brief Returns if `rank` exists in the container.
         ///
         /// <h3>Time Complexity</h3>
-        /// @f$O(\log N)@f$.
+        /// @f$O(1)@f$.
         constexpr bool contains(size_type rank) const noexcept { return rank < size(); }
         /// @brief Returns an iterator to the first element at the specified `rank`.
         ///
@@ -2146,9 +2171,13 @@ namespace utils {
         ///
         /// `lhs` and `rhs` are equal if and only if they have the same number of values,
         /// and each pair of values compares equal in order.
+        ///
+        /// <h3>Time Complexity</h3>
+        /// @f$O(1)@f$ if sizes differ, and @f$O(N)@f$ otherwise, where @f$N@f$ is the size of the larger container.
         template <std::equality_comparable U, typename UAlloc>
         friend constexpr bool operator==(
             const order_statistic_tree<U, UAlloc>& lhs, const order_statistic_tree<U, UAlloc>& rhs) {
+            if (lhs.size_ != rhs.size_) return false;
             return ranges::equal(lhs, rhs);
         }
         /// @brief Compares the contents of two `utils::order_statistic_tree`s lexicographically.
@@ -2158,6 +2187,9 @@ namespace utils {
         /// If none of the following is satisfied, the behavior is undefined:
         /// 1. `T` satisfies `std::three_way_comparable`.
         /// 2. `<` is defined for values of (possibly const-qualified) `T`, and induces a total ordering.
+        ///
+        /// <h3>Time Complexity</h3>
+        /// @f$O(N)@f$, where @f$N@f$ is the size of the larger container.
         template <typename U, typename UAlloc>
         friend constexpr synth_three_way_result_t<T> operator<=>(
             const order_statistic_tree<U, UAlloc>& lhs, const order_statistic_tree<U, UAlloc>& rhs) {
