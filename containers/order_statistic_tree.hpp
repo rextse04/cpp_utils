@@ -1549,7 +1549,10 @@ namespace utils {
         /// <h3>Time Complexity</h3>
         /// @f$O(N)@f$.
         constexpr void clear() {
-            const guard reset_guard(std::bind(&order_statistic_tree::reset, this));
+            const guard reset_guard([this] {
+                make_leaf<true>(end_);
+                reset();
+            });
             detach_sentinel();
             do_clear(root_);
         }
@@ -2222,13 +2225,13 @@ namespace utils {
         }
         /// @brief Returns an iterator to the first element ranked after `rank`.
         ///
-        /// If `rank + 1 >= size()`, `end()` is returned.
+        /// If `empty()` is true or `rank >= size() - 1`, `end()` is returned.
         ///
         /// <h3>Time Complexity</h3>
         /// @f$O(\log N)@f$.
         template <typename Self>
         constexpr auto upper_bound(this Self&& self, size_type rank) noexcept {
-            return self.find(rank + 1);
+            return rank < self.size() ? self.find(rank + 1) : self.end();
         }
         /// @brief Returns a pair of iterators bounding the range of elements at the specified `rank`.
         ///
