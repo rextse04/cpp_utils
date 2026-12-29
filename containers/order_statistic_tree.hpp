@@ -1530,8 +1530,6 @@ namespace utils {
         constexpr size_type height() const noexcept { return height_; }
         /// @brief Erases all elements currently held by the container.
         ///
-        /// The behavior is undefined if the destruction of any value the container currently holds throws.
-        ///
         /// <h3>Iterator Invalidation</h3>
         /// All iterators to current elements, except `end()`, are invalidated.
         ///
@@ -1975,8 +1973,7 @@ namespace utils {
         /// @brief Removes the elements between the given ranks.
         ///
         /// Elements whose ranks belong to [ `begin`, `end` ) are erased.
-        /// The behavior is undefined if `begin <= end && end <= size()` is not satisfied,
-        /// or if the destruction of any value the container currently holds throws.
+        /// The behavior is undefined if `begin <= end && end <= size()` is not satisfied.
         constexpr iterator erase(size_type begin, size_type end) {
             if (begin == end) return do_find<false>(end);
             typename split_strategy::result_type
@@ -1986,8 +1983,7 @@ namespace utils {
         }
         /// @brief Removes the elements inside the given range.
         /// 
-        /// The behavior is undefined if [ `begin` , `end` ) is not a valid range in `*this`,
-        /// or if the destruction of any value the container currently holds throws.
+        /// The behavior is undefined if [ `begin` , `end` ) is not a valid range in `*this`.
         constexpr iterator erase(const_iterator begin, const_iterator end) {
             if (begin == end) return iterator(end.get());
             typename split_strategy::result_type
