@@ -1063,26 +1063,15 @@ namespace utils {
             difference_type dh;
         };
         constexpr extract_result do_extract() noexcept {
-            typename node::pointer extracted;
-            difference_type dh;
-            if (end_->left) {
-                extracted = end_->left;
-                make_leaf<true>(end_);
-                dh = -1;
-            } else {
-                extracted = end_->parent;
-                *end_ = *extracted;
-                end_->right = nullptr;
-                end_->balance -= 1;
-                (extracted == root_ ? root_ : end_->parent->right) = end_;
-                if (end_->left) {
-                    end_->left->parent = end_;
-                    dh = 0;
-                } else {
-                    dh = -1;
-                }
-            }
-            return {extracted, do_traverse_spine(extract_strategy(), dh, end_, root_)};
+            typename node::pointer& div = end_->left ? end_->left : *ptr_to_right_spine(end_->parent);
+            graph_traverser_composition tr(
+                fp::make_tuple(constant<stop>(), extract_traverser()),
+                fp::make_tuple(extract_traverser::transition, identity_transition()));
+            difference_type dh = do_traverse(tr, extract_strategy(), div);
+            dh = do_traverse_spine(extract_strategy(), dh, div, root_);
+            const extract_traverser& etr = get<1>(tr).first;
+            etr.extract(root_);
+            return {etr.extracted, dh};
         }
         constexpr extract_result do_extract(size_type rank, node::pointer& root) const noexcept {
             graph_traverser_composition tr(
