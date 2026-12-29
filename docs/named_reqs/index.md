@@ -1,6 +1,6 @@
 # Named Requirements {#named_reqs}
 Similar to that in the standard library,
-a named requirement is a set of expectations on a given entity (template, type or value).
+a named requirement is a set of expectations on a given entity (template, function, type or value).
 Named requirements are usually included in the specification of a library-provided template,
 and so act as contracts between the library author and the user on delivering correct and expected behavior.
 The program is ill-formed, no diagnostic required (IFNDR), if the user passes a entity that violates
@@ -8,7 +8,7 @@ a named requirement as specified by the library.
 On the other hand, templates, types or values in the library can be declared to satisfy certain named requirements
 to aid with documentation and clarity.
 
-Whiles C++20 concepts allow static checking of most type requirements,
+While C++20 concepts allow static checking of most type requirements,
 named requirements often attach semantic meanings to expressions which are impossible to check statically or even dynamically.
 Nevertheless, they are useful at refining overload resolution and eliminating verbose type errors.
 As such, in instances where appropriate, a concept may be associated with a named requirement.
@@ -46,6 +46,8 @@ Semantic requirements are usually divided into two parts:
 - @subpage ResourceAllocator
 ### Containers
 - @subpage Graph
+### Exceptions
+- @subpage ExceptionGuarantees
 ### Functional Programming
 - @subpage FunctorAdaptor
 ### Operators

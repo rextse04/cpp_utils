@@ -1,6 +1,7 @@
 #pragma once
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 /**
  * @file
@@ -42,4 +43,32 @@ namespace utils {
     };
     template <typename... Gs>
     visitor(Gs&&...) -> visitor<std::decay_t<Gs>...>;
+
+    /// @brief Enforces an action at the end of a scope using RAII semantics.
+    ///
+    /// The advantage of using this class over performing the action manually at the end of the scope
+    /// is that RAII semantics ensure that the action is taken even if exceptions are thrown anywhere in the scope.
+    /// @ctad{utilsguardctad}
+    /// @tparam F: Type of the action functor.
+    template <typename F>
+    requires (std::is_invocable_v<F&>)
+    class guard {
+    private:
+        [[no_unique_address]] F action_;
+    public:
+        /// @brief Constructs the underlying action functor with `args`.
+        template <typename... Args>
+        constexpr guard(Args&&... args)
+        noexcept(std::is_nothrow_constructible_v<F, Args&&...>)
+        requires (std::is_constructible_v<F, Args&&...>) : action_(std::forward<Args>(args)...) {}
+
+        /// @brief The action is taken when the object is destroyed.
+        constexpr ~guard() { action_(); }
+    };
+    /// @defgroup utilsguardctad Deduction Guides for utils::guard
+    /// @{
+
+    template <typename F>
+    guard(F&&) -> guard<std::remove_reference_t<F>>;
+    /// @}
 }
