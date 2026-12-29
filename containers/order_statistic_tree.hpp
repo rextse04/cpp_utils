@@ -1006,8 +1006,8 @@ namespace utils {
         }
         static constexpr void do_clear(Allocator& alloc, node::pointer root) {
             if (!root) return;
-            do_clear(alloc, std::to_address(root->left));
-            do_clear(alloc, std::to_address(root->right));
+            do_clear(alloc, root->left);
+            do_clear(alloc, root->right);
             destroy_node(alloc, root);
         }
         constexpr void do_clear(node::pointer root) { do_clear(alloc_, root); }
@@ -1270,6 +1270,7 @@ namespace utils {
         requires (copy_insertable_into<order_statistic_tree>) {
             if constexpr (allocator_traits::propagate_on_container_copy_assignment::value) {
                 Allocator old_alloc(alloc_);
+                alloc_ = other.alloc_;
                 try {
                     do_assign(other, cast<const T&>(), old_alloc);
                 } catch (...) {
@@ -1563,13 +1564,15 @@ namespace utils {
         }
         template <typename H, typename... Args>
         constexpr iterator do_emplace_back(H hint, Args&&... args) {
-            typename node::allocator_type node_alloc(alloc_);
-            typename node::pointer inserted = node::allocator_traits::allocate(node_alloc, 1,
-                std::is_null_pointer_v<H> ? end_ : hint);
-            node::allocator_traits::construct(node_alloc, std::to_address(inserted));
-            allocator_traits::construct(alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
-            do_insert(inserted);
-            return iterator(inserted);
+            typename node::pointer inserted = make_node_with_hint(std::is_null_pointer_v<H> ? end_ : hint);
+            try {
+                allocator_traits::construct(alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
+                do_insert(inserted);
+                return iterator(inserted);
+            } catch (...) {
+                destroy_node(inserted, false);
+                throw;
+            }
         }
         template <typename H, typename... Args>
         constexpr iterator do_emplace_rank(H hint, size_type rank, Args&&... args) {
@@ -1682,10 +1685,9 @@ namespace utils {
         template <typename... Args>
         requires (emplace_constructible_into<order_statistic_tree, Args&&...>)
         constexpr T& emplace_front(Args&&... args) {
-            insert_front_traverser<true, false> tr;
+            insert_front_traverser<true, false, Args&&...> tr({.args = std::tuple<Args&&...>(std::forward<Args>(args)...)});
             height_ += do_traverse(tr, insert_strategy(), root_);
             size_ += 1;
-            allocator_traits::construct(alloc_, reinterpret_cast<T*>(tr.inserted->value), std::forward<Args>(args)...);
             return tr.inserted->get_value();
         }
         /// @brief Constructs a new value in place and inserts it at the back.
