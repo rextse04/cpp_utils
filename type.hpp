@@ -487,4 +487,7 @@ namespace utils {
     template <typename T>
     constexpr const T&& forward_shared(std::remove_reference_t<T>&& t) noexcept { return static_cast<const T&&>(t); }
     /// @}
+
+    /// @brief A flag type which indicates that an object should be initialized with indeterminate values.
+    inline constexpr struct indeterminate_t {} indeterminate{};
 }

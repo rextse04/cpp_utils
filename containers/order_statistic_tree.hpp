@@ -129,12 +129,14 @@ namespace utils {
             difference_type balance : 2;
             /// @brief Storage for the value represented by the node.
             alignas(T) std::byte value[sizeof(T)];
-
+            
             /// @brief Constructs node using the given information. A `T` is not constructed in `value`.
             constexpr node(
                 pointer parent = nullptr, pointer left = nullptr, pointer right = nullptr,
-                size_type left_size = 0, difference_type balance = 0) :
+                size_type left_size = 0, difference_type balance = 0) noexcept :
                 parent(parent), left(left), right(right), left_size(left_size), balance(balance) {}
+            /// @brief Constructs node with indeterminate values.
+            constexpr node(indeterminate_t) noexcept {}
             /// @brief The copy constructor copy-initializes all data members except `value`.
             constexpr node(const node& other) noexcept :
                 parent(other.parent), left(other.left), right(other.right), left_size(other.left_size), balance(other.balance) {}
@@ -373,6 +375,9 @@ namespace utils {
         template <typename... Args>
         constexpr node::pointer make_node(node::pointer parent, Args&&... args) {
             return make_node_with_hint(parent, parent, std::forward<Args>(args)...);
+        }
+        constexpr node::pointer make_indeterminate_node() {
+            return make_node_with_hint(nullptr, indeterminate);
         }
         template <typename... Args>
         constexpr node::pointer make_node_with_hint(allocator_traits::const_void_pointer hint, Args&&... args) {
@@ -632,9 +637,15 @@ namespace utils {
                 if constexpr (MakeNode) {
                     auto& m_base = const_cast<order_statistic_tree&>(base);
                     inserted = Hint ? m_base.make_node_with_hint(hint, nd) : m_base.make_node(nd);
-                    std::apply([this, &m_base](Args&&... args) {
-                        allocator_traits::construct(m_base.alloc_, reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
-                    }, std::move(args));
+                    try {
+                        std::apply([this, &m_base](Args&&... args) {
+                            allocator_traits::construct(m_base.alloc_,
+                                reinterpret_cast<T*>(inserted->value), std::forward<Args>(args)...);
+                        }, std::move(args));
+                    } catch (...) {
+                        m_base.destroy_node(inserted, false);
+                        throw;
+                    }
                 } else {
                     make_leaf(inserted);
                     inserted->parent = nd;
@@ -959,40 +970,64 @@ namespace utils {
             }
         }
         template <typename Cast>
-        constexpr void do_assign(const order_statistic_tree& other, Cast&& cast, Allocator& og_alloc) {
-            if (other.root_ == other.end_) {
-                if (other.end_->left) {
-                    const typename node::pointer left = make_node(end_, left);
-                    try {
-                        allocator_traits::construct(alloc_, reinterpret_cast<T*>(left), cast(other.end_->left->get_value()));
-                    } catch (...) {
-                        destroy_node(left, false);
-                        throw;
+        constexpr void do_assign(const order_statistic_tree& other, Cast&& cast, Allocator* og_alloc = nullptr) {
+            typename node::pointer root, end;
+            if (og_alloc) {
+                end = make_indeterminate_node();
+                end->right = nullptr;
+            } else {
+                end = end_;
+            }
+            try {
+                if (other.root_ == other.end_) {
+                    typename node::pointer left;
+                    if (other.end_->left) {
+                        left = make_node(end);
+                        try {
+                            allocator_traits::construct(alloc_, reinterpret_cast<T*>(left), cast(other.end_->left->get_value()));
+                        } catch (...) {
+                            destroy_node(left, false);
+                            throw;
+                        }
+                    } else {
+                        left = nullptr;
                     }
                     detach_sentinel();
-                    end_->left = left;
+                    root = end;
+                    end->parent = nullptr;
+                    end->left = left;
                 } else {
+                    bool left;
+                    build_result result;
+                    {
+                        left = (other.end_->parent->right = other.end_->left);
+                        const guard other_guard([&] { other.end_->parent->right = other.end_; });
+                        result = build_from_other(other.root_, std::forward<Cast>(cast));
+                    }
                     detach_sentinel();
+                    root = result.root;
+                    if (left) {
+                        end->parent = result.max->parent; result.max->parent->right = end;
+                        end->left = result.max; result.max->parent = end;
+                    } else {
+                        end->parent = result.max; result.max->right = end;
+                        end->left = nullptr;
+                    }
                 }
-                const guard reset_guard(std::bind(&order_statistic_tree::reset, this));
-                do_clear(og_alloc, root_);
-            } else {
-                other.end_->parent->right = other.end_->left;
-                const guard other_guard([&other] { other.end_->parent->right = other.end_; });
-                const build_result result = build_from_other(other.root_, std::forward<Cast>(cast));
-                const guard assign_guard([this, &other, &result] {
-                    root_ = result.root;
-                    end_->parent = result.max; result.max->right = end_;
-                    size_ = other.size_;
-                    height_ = other.height_;
-                });
-                detach_sentinel();
-                do_clear(og_alloc, root_);
+            } catch (...) {
+                if (og_alloc) destroy_node(end, false);
+                throw;
             }
-        }
-        template <typename Cast>
-        constexpr void do_assign(const order_statistic_tree& other, Cast&& cast) {
-            return do_assign(other, std::forward<Cast>(cast), alloc_);
+            end->left_size = other.end_->left_size;
+            end->balance = other.end_->balance;
+            size_ = other.size_;
+            height_ = other.height_;
+            const guard assign_guard([&] {
+                root_ = root;
+                end_ = end;
+            });
+            if (og_alloc) destroy_node(end_, false);
+            do_clear(og_alloc ? *og_alloc : alloc_, root_);
         }
         constexpr size_type do_size(node::pointer nd) const noexcept {
             return do_traverse<true>(max_traverser(), size_strategy(), std::as_const(nd));
@@ -1251,11 +1286,12 @@ namespace utils {
         /// @brief Assignment operators.
         /// 
         /// <h3>Iterator Invalidation</h3>
-        /// All iterators to current elements, except `end()`, are invalidated.
+        /// All iterators to current elements are invalidated.
+        /// For overloads (1) and (2), `end()` is also invalidated.
         /// 
         /// @returns `*this`.
         /// @{
-
+        // (1)
         /// @brief The copy assignment operator replaces the contents with values copy-constructed from that in `other`.
         ///
         /// The result of the assignment is as if the following have been performed:
@@ -1272,7 +1308,7 @@ namespace utils {
                 Allocator old_alloc(alloc_);
                 alloc_ = other.alloc_;
                 try {
-                    do_assign(other, cast<const T&>(), old_alloc);
+                    do_assign(other, cast<const T&>(), std::addressof(old_alloc));
                 } catch (...) {
                     alloc_ = old_alloc;
                     throw;
@@ -1282,6 +1318,7 @@ namespace utils {
             }
             return *this;
         }
+        // (2)
         /// @brief The move assignment operator replaces the contents with those of `other` using move semantics.
         ///
         /// The result of the assignment is as if the following have been performed:
@@ -1295,9 +1332,6 @@ namespace utils {
         /// 4. Destroy all values and deallocate all elements in the old contents using the old allocator.
         ///
         /// After the assignment, `other` is left in a valid but unspecified state.
-        /// 
-        /// <h3>Iterator Invalidation</h3>
-        /// All iterators to current elements, including `end()`, are invalidated.
         ///
         /// <h3>Time Complexity</h3>
         /// @f$O(N)@f$ if the allocators compare equal or
@@ -1316,15 +1350,15 @@ namespace utils {
                 alloc_ = std::move(other.alloc_);
                 other.alloc_ = std::move(old_alloc);
                 do_swap(other);
-            } else if (alloc_ != other.alloc_) {
-                do_assign(std::move(other), cast<T&&>());
-                return *this;
-            } else {
+            } else if (alloc_ == other.alloc_) {
                 clear();
                 do_swap(other);
+            } else {
+                do_assign(std::move(other), cast<T&&>());
             }
             return *this;
         }
+        // (3)
         /// @brief Replaces the contents with `values`.
         ///
         /// The values the container currently holds are destroyed, and all elements are deallocated.
