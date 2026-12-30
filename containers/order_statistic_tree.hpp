@@ -1000,7 +1000,7 @@ namespace utils {
                     bool left;
                     build_result result;
                     {
-                        left = (other.end_->parent->right = other.end_->left);
+                        left = static_cast<bool>(other.end_->parent->right = other.end_->left);
                         const guard other_guard([&] { other.end_->parent->right = other.end_; });
                         result = build_from_other(other.root_, std::forward<Cast>(cast));
                     }
