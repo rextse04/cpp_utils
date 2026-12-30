@@ -984,7 +984,7 @@ namespace utils {
                     if (other.end_->left) {
                         left = make_node(end);
                         try {
-                            allocator_traits::construct(alloc_, reinterpret_cast<T*>(left), cast(other.end_->left->get_value()));
+                            allocator_traits::construct(alloc_, reinterpret_cast<T*>(left->value), cast(other.end_->left->get_value()));
                         } catch (...) {
                             destroy_node(left, false);
                             throw;
@@ -1026,7 +1026,7 @@ namespace utils {
                 root_ = root;
                 end_ = end;
             });
-            if (og_alloc) destroy_node(end_, false);
+            if (og_alloc) destroy_node(*og_alloc, end_, false);
             do_clear(og_alloc ? *og_alloc : alloc_, root_);
         }
         constexpr size_type do_size(node::pointer nd) const noexcept {
