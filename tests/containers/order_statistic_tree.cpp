@@ -1,8 +1,9 @@
 #define BOOST_TEST_MODULE containers/order_statistic_tree.hpp
 #include <common.hpp>
+#include <containers/allocators.hpp>
 #include <containers/order_statistic_tree.hpp>
 #include <string>
-#include <unordered_map>
+#include <map>
 #include <algorithm>
 #include <array>
 #include <string_view>
@@ -10,6 +11,9 @@
 #include <iterator>
 #include <utility>
 #include <list>
+#include <limits>
+#include <stdexcept>
+#include <ostream>
 
 using namespace utils;
 
@@ -21,8 +25,10 @@ namespace utils::detail::test {
         struct node_info {
             std::size_t rank, left_size, right_size, size, left_height, right_height, height;
         };
-        using report_type = std::unordered_map<OST::node::pointer, node_info>;
-        static bool do_build_report(const OST& t, report_type& report, OST::node::pointer nd) {
+        template <typename Tree>
+        using report_type = std::map<typename Tree::node::pointer, node_info>;
+        template <typename Tree>
+        static bool do_build_report(const Tree& t, report_type<Tree>& report, typename Tree::node::pointer nd) {
             if (!nd) return true;
             if (report.contains(nd)) return false;
             report.emplace(nd, node_info{});
@@ -38,8 +44,9 @@ namespace utils::detail::test {
             report[nd] = info;
             return true;
         }
-        static report_type build_report(const OST& t) {
-            report_type report;
+        template <typename Tree>
+        static report_type<Tree> build_report(const Tree& t) {
+            report_type<Tree> report;
             report.emplace(nullptr, node_info{});
             if (!do_build_report(t, report, t.root_)) return report;
             for (auto& [nd, info] : report) {
@@ -54,8 +61,9 @@ namespace utils::detail::test {
             return report;
         }
         static std::string root_value(const OST& t) { return t.root_->get_value(); }
-        static void check_invariants(const OST& t) {
-            const report_type report = build_report(t);
+        template <typename Tree>
+        static void check_invariants(const Tree& t) {
+            const report_type<Tree> report = build_report(t);
             const bool acyclic = report.contains(t.root_) && report.at(t.root_).size != 0;
             BOOST_CHECK(acyclic);
             if (!acyclic) return;
@@ -68,8 +76,8 @@ namespace utils::detail::test {
                     const std::ptrdiff_t balance = info.right_height - info.left_height;
                     BOOST_CHECK_EQUAL(nd->balance, balance);
                     BOOST_CHECK_GE(balance, -1); BOOST_CHECK_LE(balance, 1);
-                    if (nd->left) BOOST_CHECK_EQUAL(nd->left->parent, nd);
-                    if (nd->right) BOOST_CHECK_EQUAL(nd->right->parent, nd);
+                    if (nd->left) BOOST_CHECK(nd->left->parent == nd);
+                    if (nd->right) BOOST_CHECK(nd->right->parent == nd);
                 }
             }
         }
@@ -79,14 +87,16 @@ namespace utils::detail::test {
 #define VALUES_INIT "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"
 static constexpr std::array<std::string_view, 10> values{VALUES_INIT};
 
-static void empty_check(const OST& t, bool empty = true) {
+template <typename Tree>
+static void empty_check(const Tree& t, bool empty = true) {
     BOOST_CHECK_EQUAL(t.empty(), empty);
     BOOST_CHECK_EQUAL(t.size() == 0, empty);
     BOOST_CHECK_EQUAL(t.begin() == t.end(), empty);
     if (empty) BOOST_CHECK_THROW(t.at(0), std::out_of_range);
     BOOST_CHECK_EQUAL(t.lookup(0).has_value(), !empty);
 }
-static void element_check(const OST& t, std::size_t i, std::string_view value) {
+template <typename Tree, typename Value>
+static void element_check(const Tree& t, std::size_t i, const Value& value) {
     BOOST_CHECK_EQUAL(t[i], value);
     BOOST_CHECK_EQUAL(t.at(i), value);
     BOOST_CHECK_EQUAL(*t.lookup(i), value);
@@ -129,23 +139,27 @@ static void core_check(const OST& t) {
     BOOST_CHECK_EQUAL(*cit, values.front());
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
 }
-static void contents_check(const OST& t, const std::vector<std::string>& expected) {
-    BOOST_CHECK_EQUAL(t.size(), expected.size());
-    BOOST_CHECK_EQUAL(t.empty(), expected.empty());
-    auto it = t.begin();
-    bool complete = true;
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        if (it == t.end()) {
-            BOOST_CHECK(it != t.end());
-            complete = false;
-            break;
+template <typename Tree>
+static void contents_check(const Tree& t, const std::vector<typename Tree::value_type>& expected) {
+    if (expected.empty()) {
+        BOOST_CALL_TEST_PROC(empty_check, t);
+    } else {
+        BOOST_CHECK_EQUAL(t.size(), expected.size());
+        BOOST_CHECK_EQUAL(t.empty(), false);
+        if (t.size() == expected.size()) {
+            for (std::size_t i = 0; i < expected.size(); ++i) {
+                BOOST_CALL_TEST_PROC(element_check, t, i, expected[i]);
+                if (i + 1 != expected.size()) BOOST_CHECK_EQUAL(*t.upper_bound(i), expected[i + 1]);
+            }
+            BOOST_CHECK_EQUAL(t.front(), expected.front());
+            BOOST_CHECK_EQUAL(t.back(), expected.back());
+            BOOST_CHECK(t.upper_bound(std::numeric_limits<std::size_t>::max()) == t.end());
+            BOOST_CHECK(t.upper_bound(t.size() - 1) == t.end());
+            if constexpr (std::is_pointer_v<typename Tree::node::pointer>) {
+                BOOST_CHECK_EQUAL_COLLECTIONS(t.begin(), t.end(), expected.begin(), expected.end());
+            }
         }
-        BOOST_CHECK_EQUAL(*it, expected[i]);
-        ++it;
     }
-    const bool reached_end = complete && it == t.end();
-    BOOST_CHECK(reached_end);
-    if (!expected.empty() && !t.empty()) BOOST_CHECK_EQUAL(t.front(), expected.front());
     BOOST_CALL_TEST_PROC(OSTT::check_invariants, t);
 }
 struct stop_traverser {
@@ -160,9 +174,70 @@ struct node_value_strategy {
         return (**info)->get_value();
     }
 };
-static void clear_check(OST& t) {
+template <typename Tree>
+static void clear_check(Tree& t) {
     t.clear();
     BOOST_CALL_TEST_PROC(empty_check, t);
+}
+
+static void registry_check(const test::allocation_registry& registry) {
+    BOOST_CHECK(registry.clean());
+    BOOST_CHECK_EQUAL(registry.mismatches, 0);
+}
+
+static int boom_copies = 0;
+static int boom_throw_on = -1;
+
+struct Boom {
+    int v = 0;
+    Boom() = default;
+    Boom(int value) : v(value) {}
+    Boom(const Boom& other) : v(other.v) {
+        if (boom_throw_on >= 0 && ++boom_copies == boom_throw_on) throw std::runtime_error("boom");
+    }
+    Boom(Boom&& other) noexcept : v(other.v) {}
+    Boom& operator=(const Boom&) = default;
+    Boom& operator=(Boom&&) = default;
+    friend bool operator==(const Boom& lhs, const Boom& rhs) { return lhs.v == rhs.v; }
+    friend std::ostream& operator<<(std::ostream& os, const Boom& value) { return os << value.v; }
+};
+
+struct NoDefault {
+    int v;
+    explicit NoDefault(int value) : v(value) {}
+    NoDefault(const NoDefault&) = default;
+    NoDefault(NoDefault&&) = default;
+    friend bool operator==(const NoDefault& lhs, const NoDefault& rhs) { return lhs.v == rhs.v; }
+    friend std::ostream& operator<<(std::ostream& os, const NoDefault& value) { return os << value.v; }
+};
+
+static void arm_throw(int nth_copy) {
+    boom_copies = 0;
+    boom_throw_on = nth_copy;
+}
+static void disarm_throw() {
+    boom_throw_on = -1;
+    boom_copies = 0;
+}
+
+template <typename Alloc>
+static void sequence_ops_check(test::allocation_registry& registry) {
+    using Tree = order_statistic_tree<int, Alloc>;
+    {
+        Tree tree{Alloc(registry)};
+        for (int i = 0; i < 12; ++i) tree.push_back(i);
+        tree.push_front(-1);
+        tree.emplace(1, 100);
+        BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<int>{-1, 100, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11});
+        tree.pop_front();
+        tree.erase(0);
+        tree.pop_back();
+        BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+        BOOST_CALL_TEST_PROC(clear_check, tree);
+        tree.push_back(7);
+        BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<int>{7});
+    }
+    BOOST_CALL_TEST_PROC(registry_check, registry);
 }
 
 BOOST_AUTO_TEST_SUITE(basic_tests)
@@ -1078,5 +1153,416 @@ BOOST_AUTO_TEST_CASE(edge_range_erase_test) {
         BOOST_CHECK(next == t.end());
         BOOST_CALL_TEST_PROC(empty_check, t);
     }
+}
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(allocator_tests)
+BOOST_AUTO_TEST_CASE(allocator_sequence_test) {
+    test::allocation_registry& tracking = test::fresh_registry();
+    BOOST_CALL_TEST_PROC(sequence_ops_check<test::tracking_allocator<int>>, tracking);
+    test::allocation_registry& poisoned = test::fresh_registry();
+    BOOST_CALL_TEST_PROC(sequence_ops_check<test::poison_allocator<int>>, poisoned);
+    test::allocation_registry& fancy = test::fresh_registry();
+    BOOST_CALL_TEST_PROC(sequence_ops_check<test::fancy_allocator<int>>, fancy);
+}
+
+BOOST_AUTO_TEST_CASE(last_element_removal_test) {
+    test::allocation_registry& registry = test::fresh_registry();
+    using Tree = order_statistic_tree<int, test::tracking_allocator<int>>;
+    for (int n = 1; n <= 32; ++n) {
+        {
+            Tree tree{test::tracking_allocator<int>(registry)};
+            for (int i = 0; i < n; ++i) tree.push_back(i);
+            for (int remaining = n; remaining > 0; --remaining) {
+                std::vector<int> expected(remaining);
+                for (int i = 0; i < remaining; ++i) expected[i] = i;
+                BOOST_CALL_TEST_PROC(contents_check, tree, expected);
+                if constexpr (std::is_pointer_v<typename Tree::node::pointer>) {
+                    auto last = tree.end();
+                    --last;
+                    BOOST_CHECK_EQUAL(*last, tree.back());
+                }
+                if (remaining % 3 == 0) {
+                    auto node = tree.extract();
+                    BOOST_CHECK_EQUAL(node.value(), remaining - 1);
+                } else if (remaining % 3 == 1) {
+                    tree.erase(tree.size() - 1);
+                } else {
+                    tree.pop_back();
+                }
+            }
+            BOOST_CALL_TEST_PROC(empty_check, tree);
+            BOOST_CALL_TEST_PROC(clear_check, tree);
+            tree.push_back(n);
+            BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<int>{n});
+        }
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(assignment_allocator_test) {
+    {
+        test::allocation_registry& left = test::fresh_registry();
+        test::allocation_registry& right = test::fresh_registry();
+        using Tree = order_statistic_tree<int, test::tracking_allocator<int>>;
+        {
+            Tree a{test::tracking_allocator<int>(left)};
+            a.push_back(1); a.push_back(2); a.push_back(3);
+            Tree b{test::tracking_allocator<int>(right)};
+            b.push_back(8); b.push_back(9);
+            a = b;
+            BOOST_CHECK(a.get_allocator().registry() == &left);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{8, 9});
+            BOOST_CALL_TEST_PROC(contents_check, b, std::vector<int>{8, 9});
+            a = a;
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{8, 9});
+            Tree empty{test::tracking_allocator<int>(left)};
+            a.pop_back();
+            a = empty;
+            BOOST_CALL_TEST_PROC(empty_check, a);
+            a.push_back(4);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{4});
+        }
+        BOOST_CALL_TEST_PROC(registry_check, left);
+        BOOST_CALL_TEST_PROC(registry_check, right);
+    }
+    {
+        test::allocation_registry& left = test::fresh_registry();
+        test::allocation_registry& right = test::fresh_registry();
+        using Tree = order_statistic_tree<int, test::propagating_allocator<int>>;
+        {
+            Tree a{test::propagating_allocator<int>(left)};
+            a.push_back(1); a.push_back(2); a.push_back(3);
+            Tree b{test::propagating_allocator<int>(right)};
+            b.push_back(4); b.push_back(5);
+            a = b;
+            BOOST_CHECK(a.get_allocator().registry() == &right);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{4, 5});
+            BOOST_CHECK(left.live.empty());
+            BOOST_CHECK_EQUAL(left.mismatches, 0);
+            a.push_back(6);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{4, 5, 6});
+            a = a;
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{4, 5, 6});
+
+            Tree empty_dst{test::propagating_allocator<int>(left)};
+            empty_dst = b;
+            BOOST_CHECK(empty_dst.get_allocator().registry() == &right);
+            BOOST_CALL_TEST_PROC(contents_check, empty_dst, std::vector<int>{4, 5});
+
+            Tree empty_src{test::propagating_allocator<int>(left)};
+            a = empty_src;
+            BOOST_CHECK(a.get_allocator().registry() == &left);
+            BOOST_CALL_TEST_PROC(empty_check, a);
+        }
+        BOOST_CALL_TEST_PROC(registry_check, left);
+        BOOST_CALL_TEST_PROC(registry_check, right);
+    }
+    {
+        test::allocation_registry& left = test::fresh_registry();
+        test::allocation_registry& right = test::fresh_registry();
+        using Tree = order_statistic_tree<int, test::tracking_allocator<int>>;
+        {
+            Tree a{test::tracking_allocator<int>(left)};
+            a.push_back(1); a.push_back(2);
+            Tree b{test::tracking_allocator<int>(right)};
+            b.push_back(7); b.push_back(8); b.push_back(9);
+            a = std::move(b);
+            BOOST_CHECK(a.get_allocator().registry() == &left);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{7, 8, 9});
+        }
+        BOOST_CALL_TEST_PROC(registry_check, left);
+        BOOST_CALL_TEST_PROC(registry_check, right);
+    }
+    {
+        test::allocation_registry& left = test::fresh_registry();
+        test::allocation_registry& right = test::fresh_registry();
+        using Tree = order_statistic_tree<int, test::propagating_allocator<int>>;
+        {
+            Tree a{test::propagating_allocator<int>(left)};
+            a.push_back(1); a.push_back(2);
+            Tree b{test::propagating_allocator<int>(right)};
+            b.push_back(7); b.push_back(8); b.push_back(9);
+            a = std::move(b);
+            BOOST_CHECK(a.get_allocator().registry() == &right);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{7, 8, 9});
+            BOOST_CHECK_EQUAL(left.mismatches, 0);
+            BOOST_CHECK_EQUAL(right.mismatches, 0);
+        }
+        BOOST_CALL_TEST_PROC(registry_check, left);
+        BOOST_CALL_TEST_PROC(registry_check, right);
+    }
+    {
+        test::allocation_registry& left = test::fresh_registry();
+        test::allocation_registry& right = test::fresh_registry();
+        using Tree = order_statistic_tree<int, test::propagating_allocator<int>>;
+        {
+            Tree a{test::propagating_allocator<int>(left)};
+            a.push_back(1);
+            Tree b{test::propagating_allocator<int>(right)};
+            b.push_back(2); b.push_back(3);
+            a.swap(b);
+            BOOST_CHECK(a.get_allocator().registry() == &right);
+            BOOST_CHECK(b.get_allocator().registry() == &left);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{2, 3});
+            BOOST_CALL_TEST_PROC(contents_check, b, std::vector<int>{1});
+        }
+        BOOST_CALL_TEST_PROC(registry_check, left);
+        BOOST_CALL_TEST_PROC(registry_check, right);
+    }
+    {
+        test::allocation_registry& source = test::fresh_registry();
+        using Tree = order_statistic_tree<int, test::fresh_copy_allocator<int>>;
+        test::allocation_registry* copied = nullptr;
+        {
+            Tree src{test::fresh_copy_allocator<int>(source)};
+            src.push_back(1); src.push_back(2);
+            Tree dst(src);
+            copied = dst.get_allocator().registry();
+            BOOST_CHECK(copied != &source);
+            BOOST_CALL_TEST_PROC(contents_check, dst, std::vector<int>{1, 2});
+            BOOST_CALL_TEST_PROC(contents_check, src, std::vector<int>{1, 2});
+        }
+        BOOST_CALL_TEST_PROC(registry_check, source);
+        BOOST_CALL_TEST_PROC(registry_check, *copied);
+    }
+    {
+        test::allocation_registry& registry = test::fresh_registry();
+        using Tree = order_statistic_tree<int, test::fancy_allocator<int>>;
+        {
+            Tree a{test::fancy_allocator<int>(registry)};
+            a.push_back(1); a.push_back(2); a.push_front(0);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{0, 1, 2});
+            a.pop_back();
+            a.erase(0);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{1});
+            Tree b{test::fancy_allocator<int>(registry)};
+            b.push_back(4); b.push_back(5);
+            a = b;
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{4, 5});
+            a = a;
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{4, 5});
+            Tree c(a);
+            BOOST_CALL_TEST_PROC(contents_check, c, std::vector<int>{4, 5});
+            BOOST_CALL_TEST_PROC(clear_check, a);
+            a.push_back(9);
+            BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{9});
+        }
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(front_insertion_test) {
+    test::allocation_registry& registry = test::fresh_registry();
+    using Tree = order_statistic_tree<NoDefault, test::tracking_allocator<NoDefault>>;
+    {
+        Tree tree{test::tracking_allocator<NoDefault>(registry)};
+        tree.emplace_back(1);
+        tree.emplace_front(2);
+        tree.push_front(NoDefault(3));
+        BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<NoDefault>{NoDefault(3), NoDefault(2), NoDefault(1)});
+    }
+    BOOST_CALL_TEST_PROC(registry_check, registry);
+}
+
+BOOST_AUTO_TEST_CASE(throwing_insertion_test) {
+    auto check_insertion = [](auto&& insert) {
+        test::allocation_registry& registry = test::fresh_registry();
+        using Tree = order_statistic_tree<Boom, test::tracking_allocator<Boom>>;
+        {
+            Tree tree{test::tracking_allocator<Boom>(registry)};
+            tree.emplace_back(1);
+            tree.emplace_back(2);
+            tree.emplace_back(3);
+            const std::size_t live_before = registry.live.size();
+            Boom value{9};
+            arm_throw(1);
+            BOOST_CHECK_THROW(insert(tree, value), std::runtime_error);
+            disarm_throw();
+            BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<Boom>{Boom{1}, Boom{2}, Boom{3}});
+            BOOST_CHECK_EQUAL(registry.live.size(), live_before);
+            BOOST_CHECK_EQUAL(registry.mismatches, 0);
+        }
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+    };
+
+    check_insertion([](auto& tree, const Boom& value) { tree.push_back(value); });
+    check_insertion([](auto& tree, const Boom& value) { tree.push_front(value); });
+    check_insertion([](auto& tree, const Boom& value) { tree.emplace(1, value); });
+    check_insertion([](auto& tree, const Boom& value) { tree.emplace(tree.begin(), value); });
+    check_insertion([](auto& tree, const Boom& value) { tree.emplace(tree.size(), value); });
+}
+
+BOOST_AUTO_TEST_CASE(throwing_construction_and_assignment_test) {
+    {
+        test::allocation_registry& registry = test::fresh_registry();
+        using Tree = order_statistic_tree<Boom, test::tracking_allocator<Boom>>;
+        std::vector<Boom> values;
+        values.emplace_back(1); values.emplace_back(2); values.emplace_back(3); values.emplace_back(4);
+        for (int nth : {1, 2, 3, 4}) {
+            arm_throw(nth);
+            BOOST_CHECK_THROW(Tree(values.begin(), values.end(), test::tracking_allocator<Boom>(registry)), std::runtime_error);
+            disarm_throw();
+            BOOST_CALL_TEST_PROC(registry_check, registry);
+        }
+        std::list<Boom> listed;
+        listed.emplace_back(1); listed.emplace_back(2); listed.emplace_back(3);
+        arm_throw(2);
+        BOOST_CHECK_THROW(Tree(listed.begin(), listed.end(), test::tracking_allocator<Boom>(registry)), std::runtime_error);
+        disarm_throw();
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+
+        arm_throw(2);
+        BOOST_CHECK_THROW(Tree(3, Boom{5}, test::tracking_allocator<Boom>(registry)), std::runtime_error);
+        disarm_throw();
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+    }
+    {
+        test::allocation_registry& registry = test::fresh_registry();
+        using Tree = order_statistic_tree<Boom, test::tracking_allocator<Boom>>;
+        {
+            Tree src{test::tracking_allocator<Boom>(registry)};
+            src.emplace_back(1); src.emplace_back(2); src.emplace_back(3);
+            const std::size_t live_before = registry.live.size();
+            arm_throw(2);
+            BOOST_CHECK_THROW(Tree dst(src), std::runtime_error);
+            disarm_throw();
+            BOOST_CALL_TEST_PROC(contents_check, src, std::vector<Boom>{Boom{1}, Boom{2}, Boom{3}});
+            BOOST_CHECK_EQUAL(registry.live.size(), live_before);
+        }
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+    }
+    {
+        test::allocation_registry& registry = test::fresh_registry();
+        using Tree = order_statistic_tree<Boom, test::tracking_allocator<Boom>>;
+        {
+            Tree dst{test::tracking_allocator<Boom>(registry)};
+            dst.emplace_back(8); dst.emplace_back(9);
+            Tree src{test::tracking_allocator<Boom>(registry)};
+            src.emplace_back(1); src.emplace_back(2); src.emplace_back(3);
+            arm_throw(2);
+            BOOST_CHECK_THROW(dst = src, std::runtime_error);
+            disarm_throw();
+            BOOST_CALL_TEST_PROC(contents_check, dst, std::vector<Boom>{Boom{8}, Boom{9}});
+            BOOST_CALL_TEST_PROC(contents_check, src, std::vector<Boom>{Boom{1}, Boom{2}, Boom{3}});
+        }
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+    }
+    {
+        test::allocation_registry& left = test::fresh_registry();
+        test::allocation_registry& right = test::fresh_registry();
+        using Tree = order_statistic_tree<Boom, test::propagating_allocator<Boom>>;
+        {
+            Tree dst{test::propagating_allocator<Boom>(left)};
+            dst.emplace_back(1); dst.emplace_back(2); dst.emplace_back(3);
+            Tree src{test::propagating_allocator<Boom>(right)};
+            src.emplace_back(4); src.emplace_back(5);
+            arm_throw(1);
+            BOOST_CHECK_THROW(dst = src, std::runtime_error);
+            disarm_throw();
+            BOOST_CHECK(dst.get_allocator().registry() == &left);
+            BOOST_CALL_TEST_PROC(contents_check, dst, std::vector<Boom>{Boom{1}, Boom{2}, Boom{3}});
+            BOOST_CHECK_EQUAL(left.mismatches, 0);
+            BOOST_CHECK_EQUAL(right.mismatches, 0);
+        }
+        BOOST_CALL_TEST_PROC(registry_check, left);
+        BOOST_CALL_TEST_PROC(registry_check, right);
+    }
+    {
+        test::allocation_registry& registry = test::fresh_registry();
+        using Tree = order_statistic_tree<Boom, test::tracking_allocator<Boom>>;
+        {
+            Tree tree{test::tracking_allocator<Boom>(registry)};
+            tree.emplace_back(1); tree.emplace_back(2);
+            std::vector<Boom> values;
+            values.emplace_back(3); values.emplace_back(4); values.emplace_back(5);
+            const std::size_t live_before = registry.live.size();
+            arm_throw(2);
+            BOOST_CHECK_THROW(tree.assign_range(values), std::runtime_error);
+            disarm_throw();
+            BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<Boom>{Boom{1}, Boom{2}});
+            BOOST_CHECK_EQUAL(registry.live.size(), live_before);
+
+            arm_throw(2);
+            BOOST_CHECK_THROW(tree.insert_range(1, values), std::runtime_error);
+            disarm_throw();
+            BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<Boom>{Boom{1}, Boom{2}});
+            BOOST_CHECK_EQUAL(registry.live.size(), live_before);
+        }
+        BOOST_CALL_TEST_PROC(registry_check, registry);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(allocation_failure_test) {
+    test::allocation_registry& registry = test::fresh_registry();
+    using Tree = order_statistic_tree<int, test::tracking_allocator<int>>;
+    registry.allocation_limit = 0;
+    BOOST_CHECK_THROW(Tree(test::tracking_allocator<int>(registry)), std::bad_alloc);
+    BOOST_CALL_TEST_PROC(registry_check, registry);
+
+    registry.allocation_limit = std::numeric_limits<std::size_t>::max();
+    {
+        Tree tree{test::tracking_allocator<int>(registry)};
+        tree.push_back(1);
+        tree.push_back(2);
+        const std::size_t live_before = registry.live.size();
+        registry.allocation_limit = registry.allocations;
+        BOOST_CHECK_THROW(tree.push_back(3), std::bad_alloc);
+        BOOST_CHECK_THROW(tree.push_front(0), std::bad_alloc);
+        BOOST_CHECK_THROW(tree.emplace(1, 9), std::bad_alloc);
+        BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<int>{1, 2});
+        BOOST_CHECK_EQUAL(registry.live.size(), live_before);
+        registry.allocation_limit = std::numeric_limits<std::size_t>::max();
+        tree.push_back(3);
+        BOOST_CALL_TEST_PROC(contents_check, tree, std::vector<int>{1, 2, 3});
+    }
+    BOOST_CALL_TEST_PROC(registry_check, registry);
+}
+
+BOOST_AUTO_TEST_CASE(node_handle_and_merge_test) {
+    test::allocation_registry& registry = test::fresh_registry();
+    using Tree = order_statistic_tree<int, test::tracking_allocator<int>>;
+    {
+        Tree a{test::tracking_allocator<int>(registry)};
+        a.push_back(1); a.push_back(2); a.push_back(3);
+        Tree b{test::tracking_allocator<int>(registry)};
+        auto node = a.extract();
+        BOOST_CHECK_EQUAL(node.value(), 3);
+        BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{1, 2});
+        b.insert(std::move(node));
+        BOOST_CALL_TEST_PROC(contents_check, b, std::vector<int>{3});
+        BOOST_CHECK(node.empty());
+
+        Tree c{test::tracking_allocator<int>(registry)};
+        c.push_back(4); c.push_back(5);
+        a.merge(c);
+        BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{1, 2, 4, 5});
+        BOOST_CALL_TEST_PROC(empty_check, c);
+
+        Tree d = a.split(2);
+        BOOST_CALL_TEST_PROC(contents_check, a, std::vector<int>{1, 2});
+        BOOST_CALL_TEST_PROC(contents_check, d, std::vector<int>{5});
+        BOOST_CHECK(a.get_allocator() == d.get_allocator());
+    }
+    BOOST_CALL_TEST_PROC(registry_check, registry);
+}
+
+BOOST_AUTO_TEST_CASE(always_equal_allocator_test) {
+    using Alloc = test::always_equal_allocator<std::string>;
+    using Tree = order_statistic_tree<std::string, Alloc>;
+    {
+        Tree a;
+        a.push_back("a");
+        a.push_back("b");
+        Tree b;
+        b.push_back("c");
+        BOOST_CHECK(a.get_allocator() == b.get_allocator());
+        a = std::move(b);
+        BOOST_CALL_TEST_PROC(contents_check, a, std::vector<std::string>{"c"});
+        a.swap(b);
+        BOOST_CALL_TEST_PROC(empty_check, a);
+        BOOST_CALL_TEST_PROC(contents_check, b, std::vector<std::string>{"c"});
+    }
+    BOOST_CALL_TEST_PROC(registry_check, *Alloc{}.registry());
 }
 BOOST_AUTO_TEST_SUITE_END()
