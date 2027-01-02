@@ -34,10 +34,12 @@ namespace utils {
     /// the function finds a pair of points @f$P@f$ and @f$Q@f$ on the respective line segments such that
     /// there is no other pair of points between which the distance is smaller than @f$||PQ||@f$.
     ///
-    /// The behavior is undefined if any of the following does not hold:
+    /// The algorithm supports degenerate line segments (whose endpoints are identical),
+    /// collinear and overlapping line segments, and the case when @f$d=0@f$ (in which case the algorithm does nothing).
+    /// However, the behavior is undefined if any of the following does not hold:
     /// 1. `std::ranges::distance(P0) == std::ranges::distance(P1) == std::ranges::distance(Q0) == std::ranges::distance(Q1)`.
     /// In other words, the dimensions of the given endpoints must match @f$d@f$.
-    /// 2. [ `P`, `P+d` ) and [ `Q`, `Q+d` ) are valid ranges, where `d` is the value in (1).
+    /// 2. [ `P`, `P+d` ) and [ `Q`, `Q+d` ) are valid ranges.
     /// 3. `engine` provides the interface and satisfies the semantics of `utils::line_segments_pair_closest_points_engine`.
     ///
     /// <h3>Time Complexity</h3>
@@ -110,11 +112,10 @@ namespace utils {
                     })
             };
         };
-        const auto write = [&](const proxy& s, const proxy& t)
-        -> line_segments_pair_closest_points_result<OutP, OutQ> {
-            return {{},
-                {ranges::end(P0), ranges::end(P1), ranges::end(Q0), ranges::end(Q1)},
-                {ranges::move(scale(P0, engine.D, s), P).out, ranges::move(scale(Q0, engine. E, t), Q).out}
+        const auto write = [&](const proxy& s, const proxy& t) -> line_segments_pair_closest_points_result<OutP, OutQ> {
+            return {{}, {}, {
+                ranges::move(scale(P0, engine.D, s), P).out,
+                ranges::move(scale(Q0, engine. E, t), Q).out}
             };
         };
         if (Delta > eps * eps * eps * eps) {

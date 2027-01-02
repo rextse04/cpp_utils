@@ -58,7 +58,7 @@ namespace utils {
     ///     <td>Any type satisfying <code>std::convertible_to&ltT$gt></code></td>
     ///     <td>
     ///         Scalar error tolerance. In intermediate calculations,
-    ///         two (scalar) `T` values are considered equal if their difference is not greater than `funcs.epsilon`.
+    ///         two (scalar) `T` values are considered equal if their difference is not greater than `funcs.epsilon()`.
     ///         Defaults to `static_cast<T>(funcs.zero())`.
     ///         The behavior is undefined if `funcs.comp(EPSILON(), ZERO())` is `true`.
     ///     </td>
