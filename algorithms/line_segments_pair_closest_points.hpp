@@ -48,20 +48,20 @@ namespace utils {
     /// @param Q0, Q1: Endpoint of the second line segment.
     /// @param P: Output iterator for writing @f$P@f$.
     /// @param Q: Output iterator for writing @f$Q@f$.
-    /// @param engine: A structure holding data structures used by the algorithm.
     /// @param funcs: A `utils::ordered_field_ops` holding ordered field operations.
+    /// @param engine: A structure holding data structures used by the algorithm.
     template <
         ranges::forward_range P0T, ranges::forward_range P1T, ranges::forward_range Q0T, ranges::forward_range Q1T,
         std::movable T = ranges::range_value_t<P0T>, std::output_iterator<T> OutP, std::output_iterator<T> OutQ,
-        typename Engine = line_segments_pair_closest_points_engine<std::vector<T>>,
-        ordered_field_ops<T> Funcs = ordered_field_op_functors<>>
+        ordered_field_ops<T> Funcs = ordered_field_op_functors<>,
+        typename Engine = line_segments_pair_closest_points_engine<std::vector<T>>>
     requires (
         std::is_convertible_v<ranges::range_reference_t<P0T>, const T&> &&
         std::is_convertible_v<ranges::range_reference_t<P1T>, const T&> &&
         std::is_convertible_v<ranges::range_reference_t<Q0T>, const T&> &&
         std::is_convertible_v<ranges::range_reference_t<Q1T>, const T&>)
     constexpr auto line_segments_pair_closest_points(
-        P0T&& P0, P1T&& P1, Q0T&& Q0, Q1T&& Q1, OutP P, OutQ Q, Engine&& engine = Engine(), Funcs funcs = Funcs())
+        P0T&& P0, P1T&& P1, Q0T&& Q0, Q1T&& Q1, OutP P, OutQ Q, Funcs funcs = Funcs(), Engine&& engine = Engine())
     -> line_segments_pair_closest_points_result<OutP, OutQ> {
         using Traits = ordered_field_ops_traits<T, Funcs>;
         using proxy = ordered_field_proxy<Traits>;
