@@ -10,8 +10,10 @@
 
 namespace utils {
     /// @brief Return type of `utils::line_segments_pair_closest_points`.
-    template <typename OutP, typename OutQ>
-    using line_segments_pair_closest_points_result = algorithm_result<std::monostate, std::tuple<>, std::tuple<OutP, OutQ>>;
+    template <typename InP0, typename InP1, typename InQ0, typename InQ1, typename OutP, typename OutQ>
+    using line_segments_pair_closest_points_result = algorithm_result<std::monostate,
+        std::tuple<InP0, InP1, InQ0, InQ1>,
+        std::tuple<OutP, OutQ>>;
 
     /// @brief A structure holding data structures used by `utils::line_segments_pair_closest_points`.
     ///
@@ -29,12 +31,14 @@ namespace utils {
 
     /// @brief Find the closest pair of points on two line segments.
     ///
-    /// Given line segments @f$P_0P_1@f$ and @f$Q_0Q_1@f$,
+    /// Let @f$K@f$ be the ordered field represented by `Funcs`.
+    /// Given line segments @f$P_0P_1@f$ and @f$Q_0Q_1@f$ in @f$K^d@f$ for some @f$d\in\mathbb{N}@f$,
     /// the function finds a pair of points @f$P@f$ and @f$Q@f$ on the respective line segments such that
     /// there is no other pair of points between which the distance is smaller than @f$||PQ||@f$.
     ///
     /// The behavior is undefined if any of the following does not hold:
     /// 1. `std::ranges::distance(P0) == std::ranges::distance(P1) == std::ranges::distance(Q0) == std::ranges::distance(Q1)`.
+    /// In other words, the dimensions of the given endpoints must match @f$d@f$.
     /// 2. [ `P`, `P+d` ) and [ `Q`, `Q+d` ) are valid ranges, where `d` is the value in (1).
     /// 3. `engine` provides the interface and satisfies the semantics of `utils::line_segments_pair_closest_points_engine`.
     /// @param P0, P1: Endpoint of the first line segment.
@@ -47,16 +51,19 @@ namespace utils {
         ranges::forward_range P0T, ranges::forward_range P1T, ranges::forward_range Q0T, ranges::forward_range Q1T,
         std::movable T = ranges::range_value_t<P0T>, std::output_iterator<T> OutP, std::output_iterator<T> OutQ,
         typename Engine = line_segments_pair_closest_points_engine<std::vector<T>>,
-        ordered_field_ops<T> Funcs = ordered_field_op_functors<>,
-        typename Traits = ordered_field_ops_traits<T, Funcs>>
+        ordered_field_ops<T> Funcs = ordered_field_op_functors<>>
     requires (
         std::is_convertible_v<ranges::range_reference_t<P0T>, const T&> &&
         std::is_convertible_v<ranges::range_reference_t<P1T>, const T&> &&
         std::is_convertible_v<ranges::range_reference_t<Q0T>, const T&> &&
         std::is_convertible_v<ranges::range_reference_t<Q1T>, const T&>)
-    constexpr line_segments_pair_closest_points_result<OutP, OutQ> line_segments_pair_closest_points(
-        P0T&& P0, P1T&& P1, Q0T&& Q0, Q1T&& Q1, OutP P, OutQ Q, Engine&& engine = Engine(), Funcs funcs = Funcs()) {
+    constexpr auto line_segments_pair_closest_points(
+        P0T&& P0, P1T&& P1, Q0T&& Q0, Q1T&& Q1, OutP P, OutQ Q, Engine&& engine = Engine(), Funcs funcs = Funcs())
+    -> line_segments_pair_closest_points_result<
+        ranges::sentinel_t<P0T>, ranges::sentinel_t<P1T>, ranges::sentinel_t<Q0T>, ranges::sentinel_t<Q1T>, OutP, OutQ> {
+        using Traits = ordered_field_ops_traits<T, Funcs>;
         using proxy = ordered_field_proxy<Traits>;
+
         const auto set_minus = [&]<typename PT, typename QT>(auto& V, PT&& A, QT&& B) {
             V.assign_range(views::zip_transform(std::bind_front(Traits::minus, funcs), std::forward<PT>(A), std::forward<QT>(B)));
         };
@@ -103,10 +110,12 @@ namespace utils {
                     })
             };
         };
-        const auto write = [&](const proxy& s, const proxy& t) -> line_segments_pair_closest_points_result<OutP, OutQ> {
-            return {{}, {}, {
-                ranges::move(scale(P0, engine.D, s), P).out,
-                ranges::move(scale(Q0, engine. E, t), Q).out}
+        const auto write = [&](const proxy& s, const proxy& t)
+        -> line_segments_pair_closest_points_result<
+            ranges::sentinel_t<P0T>, ranges::sentinel_t<P1T>, ranges::sentinel_t<Q0T>, ranges::sentinel_t<Q1T>, OutP, OutQ> {
+            return {{},
+                {ranges::end(P0), ranges::end(P1), ranges::end(Q0), ranges::end(Q1)},
+                {ranges::move(scale(P0, engine.D, s), P).out, ranges::move(scale(Q0, engine. E, t), Q).out}
             };
         };
         if (Delta > eps * eps * eps * eps) {
