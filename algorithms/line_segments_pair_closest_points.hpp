@@ -32,7 +32,7 @@ namespace utils {
     /// Let @f$K@f$ be the ordered field represented by `Funcs`.
     /// Given line segments @f$P_0P_1@f$ and @f$Q_0Q_1@f$ in @f$K^d@f$ for some @f$d\in\mathbb{Z}_{\geq0}@f$,
     /// the function finds a pair of points @f$P@f$ and @f$Q@f$ on the respective line segments such that
-    /// there is no other pair of points between which the distance is smaller than @f$||PQ||@f$.
+    /// there is no other pair of points between which the (Euclidean) distance is smaller than @f$||PQ||@f$.
     ///
     /// The algorithm supports degenerate line segments (whose endpoints are identical),
     /// collinear and overlapping line segments, and the case when @f$d=0@f$ (in which case the algorithm does nothing).
@@ -134,8 +134,8 @@ namespace utils {
             }
             return write(s, t);
         } else {
-            const auto safe_proj_t = [&](const proxy& s) -> proxy { return c > eps ? proj_t(s) : c.zero(); };
-            const auto safe_proj_s = [&](const proxy& t) -> proxy { return a > eps ? proj_s(t) : a.zero(); };
+            const auto safe_proj_t = [&](const proxy& s) -> proxy { return c > eps * eps ? proj_t(s) : c.zero(); };
+            const auto safe_proj_s = [&](const proxy& t) -> proxy { return a > eps * eps ? proj_s(t) : a.zero(); };
             proxy best_s = a.zero(), best_t = safe_proj_t(best_s),
             best_dist_sq = dist_sq(scale(P0, engine.D, best_s), scale(Q0, engine.E, best_t));
             const auto consider = [&](proxy&& s, proxy&& t) -> void {
