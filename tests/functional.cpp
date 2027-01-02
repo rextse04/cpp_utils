@@ -2,6 +2,7 @@
 #include <common.hpp>
 #include <functional.hpp>
 #include <meta.hpp>
+#include <lifetime_tracker.hpp>
 #include <string>
 #include <string_view>
 #include <functional>
@@ -10,6 +11,7 @@
 
 using namespace utils;
 using namespace utils::fp;
+using namespace utils::test;
 using namespace std::string_literals;
 using namespace std::string_view_literals;
 

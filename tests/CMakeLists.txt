@@ -1,5 +1,5 @@
 set(Boost_USE_STATIC_LIBS OFF)
-find_package(Boost REQUIRED COMPONENTS unit_test_framework)
+find_package(Boost REQUIRED COMPONENTS unit_test_framework program_options)
 include_directories(${Boost_INCLUDE_DIRS})
 include_directories(.)
 
@@ -10,7 +10,8 @@ foreach (TEST_FILE ${TEST_FILES})
     add_executable(${TEST_NAME} ${TEST_FILE})
     target_link_libraries(${TEST_NAME}
             PRIVATE cpp_utils_lib
-            PRIVATE Boost::unit_test_framework)
+            PRIVATE Boost::unit_test_framework
+            PRIVATE Boost::program_options)
 endforeach ()
 
 target_compile_options(integer_test PUBLIC -ftrapv)
