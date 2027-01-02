@@ -265,6 +265,7 @@ namespace utils {
         ///
         /// `ins` store the input iterators incremented from the ones passed to the algorithm,
         /// each of which is exactly one past the last element read by the algorithm from the corresponding range.
+        /// This field is only meaningful if the algorithm is one-pass.
         [[no_unique_address]] Ins ins;
         /// @brief Output iterators.
         ///

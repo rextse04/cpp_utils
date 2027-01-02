@@ -10,10 +10,8 @@
 
 namespace utils {
     /// @brief Return type of `utils::line_segments_pair_closest_points`.
-    template <typename InP0, typename InP1, typename InQ0, typename InQ1, typename OutP, typename OutQ>
-    using line_segments_pair_closest_points_result = algorithm_result<std::monostate,
-        std::tuple<InP0, InP1, InQ0, InQ1>,
-        std::tuple<OutP, OutQ>>;
+    template <typename OutP, typename OutQ>
+    using line_segments_pair_closest_points_result = algorithm_result<std::monostate, std::tuple<>, std::tuple<OutP, OutQ>>;
 
     /// @brief A structure holding data structures used by `utils::line_segments_pair_closest_points`.
     ///
@@ -32,7 +30,7 @@ namespace utils {
     /// @brief Find the closest pair of points on two line segments.
     ///
     /// Let @f$K@f$ be the ordered field represented by `Funcs`.
-    /// Given line segments @f$P_0P_1@f$ and @f$Q_0Q_1@f$ in @f$K^d@f$ for some @f$d\in\mathbb{N}@f$,
+    /// Given line segments @f$P_0P_1@f$ and @f$Q_0Q_1@f$ in @f$K^d@f$ for some @f$d\in\mathbb{Z}_{\geq0}@f$,
     /// the function finds a pair of points @f$P@f$ and @f$Q@f$ on the respective line segments such that
     /// there is no other pair of points between which the distance is smaller than @f$||PQ||@f$.
     ///
@@ -41,6 +39,9 @@ namespace utils {
     /// In other words, the dimensions of the given endpoints must match @f$d@f$.
     /// 2. [ `P`, `P+d` ) and [ `Q`, `Q+d` ) are valid ranges, where `d` is the value in (1).
     /// 3. `engine` provides the interface and satisfies the semantics of `utils::line_segments_pair_closest_points_engine`.
+    ///
+    /// <h3>Time Complexity</h3>
+    /// @f$O(d)@f$.
     /// @param P0, P1: Endpoint of the first line segment.
     /// @param Q0, Q1: Endpoint of the second line segment.
     /// @param P: Output iterator for writing @f$P@f$.
@@ -59,8 +60,7 @@ namespace utils {
         std::is_convertible_v<ranges::range_reference_t<Q1T>, const T&>)
     constexpr auto line_segments_pair_closest_points(
         P0T&& P0, P1T&& P1, Q0T&& Q0, Q1T&& Q1, OutP P, OutQ Q, Engine&& engine = Engine(), Funcs funcs = Funcs())
-    -> line_segments_pair_closest_points_result<
-        ranges::sentinel_t<P0T>, ranges::sentinel_t<P1T>, ranges::sentinel_t<Q0T>, ranges::sentinel_t<Q1T>, OutP, OutQ> {
+    -> line_segments_pair_closest_points_result<OutP, OutQ> {
         using Traits = ordered_field_ops_traits<T, Funcs>;
         using proxy = ordered_field_proxy<Traits>;
 
@@ -111,8 +111,7 @@ namespace utils {
             };
         };
         const auto write = [&](const proxy& s, const proxy& t)
-        -> line_segments_pair_closest_points_result<
-            ranges::sentinel_t<P0T>, ranges::sentinel_t<P1T>, ranges::sentinel_t<Q0T>, ranges::sentinel_t<Q1T>, OutP, OutQ> {
+        -> line_segments_pair_closest_points_result<OutP, OutQ> {
             return {{},
                 {ranges::end(P0), ranges::end(P1), ranges::end(Q0), ranges::end(Q1)},
                 {ranges::move(scale(P0, engine.D, s), P).out, ranges::move(scale(Q0, engine. E, t), Q).out}
