@@ -12,18 +12,18 @@
 
 namespace utils {
     /// @group{iterator_category}
-    /// @brief A [<i>ValueTrait</i>](Trait.html) that fetches the iterator category of `Iter`.
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that fetches the iterator category of `It`.
     /// @{
 
-    /// @brief If `std::iterator_traits<Iter>::iterator_category` does not exist, instantiation gives an empty type.
-    template <typename Iter>
+    /// @brief If `std::iterator_traits<It>::iterator_category` does not exist, instantiation gives an empty type.
+    template <typename It>
     struct iterator_category {};
     /// @brief Main specialization.
-    template <typename Iter>
-    requires requires { typename std::iterator_traits<Iter>::iterator_category; }
-    struct iterator_category<Iter> { using type = std::iterator_traits<Iter>::iterator_category; };
-    template <typename Iter>
-    using iterator_category_t = iterator_category<Iter>::type;
+    template <typename It>
+    requires requires { typename std::iterator_traits<It>::iterator_category; }
+    struct iterator_category<It> { using type = std::iterator_traits<It>::iterator_category; };
+    template <typename It>
+    using iterator_category_t = iterator_category<It>::type;
     /// @}
 
     /// @brief A thin wrapper around `T*`.
@@ -64,12 +64,12 @@ namespace utils {
         friend constexpr auto operator==(pointer_iterator a, pointer_iterator b) noexcept { return a.ptr_ == b.ptr_; }
         friend constexpr auto operator<=>(pointer_iterator a, pointer_iterator b) noexcept { return a.ptr_ <=> b.ptr_; }
     };
-    /// @brief A [<i>ValueTrait</i>](Trait.html) which wraps `Iter` into an `utils::pointer_iterator` if it is a pointer,
-    /// and returns `Iter` otherwise.
+    /// @brief A [<i>ValueTrait</i>](Trait.html) which wraps `It` into an `utils::pointer_iterator` if it is a pointer,
+    /// and returns `It` otherwise.
     ///
     /// This is useful when an iterator of a class type is required, for example, for inheritance.
-    template <typename Iter>
-    using iterator_wrapper = std::conditional_t<std::is_pointer_v<Iter>, pointer_iterator<std::remove_pointer_t<Iter>>, Iter>;
+    template <typename It>
+    using iterator_wrapper = std::conditional_t<std::is_pointer_v<It>, pointer_iterator<std::remove_pointer_t<It>>, It>;
 
     namespace detail {
         template <typename F, typename... Args>
@@ -78,23 +78,23 @@ namespace utils {
         };
     }
     /// @brief An iterator adaptor which transforms the dereferenced value using the stored functor when dereferenced.
-    template <typename Iter, typename F>
+    template <typename It, typename F>
     requires (
-        std::input_or_output_iterator<Iter> &&
-        detail::invoke_capturable<F, std::iter_reference_t<Iter>> && std::move_constructible<F>)
-    class transform_iterator : public iterator_wrapper<Iter> {
+        std::input_or_output_iterator<It> &&
+        detail::invoke_capturable<F, std::iter_reference_t<It>> && std::move_constructible<F>)
+    class transform_iterator : public iterator_wrapper<It> {
     private:
-        using parent = iterator_wrapper<Iter>;
+        using parent = iterator_wrapper<It>;
         [[no_unique_address]] F func_;
     public:
-        using iterator_type = Iter;
-        using iterator_category = std::common_type_t<iterator_category_t<Iter>, std::random_access_iterator_tag>;
-        using difference_type = std::iter_difference_t<Iter>;
+        using iterator_type = It;
+        using iterator_category = std::common_type_t<iterator_category_t<It>, std::random_access_iterator_tag>;
+        using difference_type = std::iter_difference_t<It>;
 
         constexpr transform_iterator() = default;
         constexpr transform_iterator(parent it, F func) : parent(std::move(it)), func_(std::move(func)) {}
         template <typename U, typename G>
-        requires (std::convertible_to<const U&, Iter> && std::convertible_to<const G&, F>)
+        requires (std::convertible_to<const U&, It> && std::convertible_to<const G&, F>)
         constexpr transform_iterator(const transform_iterator<U, G>& other) : parent(other), func_(other.transformer()) {}
 
         constexpr const F& transformer() const noexcept { return func_; }
@@ -114,7 +114,7 @@ namespace utils {
             return static_cast<parent&>(*this)++;
         }
         constexpr transform_iterator operator++(int)
-        requires (std::incrementable<Iter> && std::is_copy_constructible_v<F>) {
+        requires (std::incrementable<It> && std::is_copy_constructible_v<F>) {
             return {static_cast<parent&>(*this)++, func_};
         }
         constexpr transform_iterator& operator--() {
@@ -153,24 +153,24 @@ namespace utils {
             { t++ } -> std::move_constructible;
         };
     }
-    template <typename Iter, typename Sent, typename P>
+    template <typename It, typename Sent, typename P>
     requires (
-        detail::move_incrementable<Iter> && std::sentinel_for<Sent, Iter> &&
-        std::predicate<P, std::iter_reference_t<Iter>> && std::move_constructible<P>)
-    class filter_iterator : public iterator_wrapper<Iter> {
+        detail::move_incrementable<It> && std::sentinel_for<Sent, It> &&
+        std::predicate<P, std::iter_reference_t<It>> && std::move_constructible<P>)
+    class filter_iterator : public iterator_wrapper<It> {
     private:
-        using parent = iterator_wrapper<Iter>;
+        using parent = iterator_wrapper<It>;
         Sent st_;
         [[no_unique_address]] P pred_;
     public:
-        using iterator_type = Iter;
-        using iterator_category = std::common_type_t<iterator_category_t<Iter>, std::forward_iterator_tag>;
-        using difference_type = std::iter_difference_t<Iter>;
+        using iterator_type = It;
+        using iterator_category = std::common_type_t<iterator_category_t<It>, std::forward_iterator_tag>;
+        using difference_type = std::iter_difference_t<It>;
 
         constexpr filter_iterator() = default;
-        constexpr filter_iterator(Iter it, Sent st, P pred) : parent(std::move(it)), st_(std::move(st)), pred_(std::move(pred)) {}
+        constexpr filter_iterator(It it, Sent st, P pred) : parent(std::move(it)), st_(std::move(st)), pred_(std::move(pred)) {}
         template <typename U, typename S, typename Q>
-        requires (std::convertible_to<const U&, Iter> && std::convertible_to<const S&, Sent> && std::convertible_to<const P&, Q>)
+        requires (std::convertible_to<const U&, It> && std::convertible_to<const S&, Sent> && std::convertible_to<const P&, Q>)
         constexpr filter_iterator(const filter_iterator<U, S, Q>& other) : parent(other), st_(other.sentinel()), pred_(other.pred_) {}
 
         constexpr Sent sentinel() const { return st_; }
@@ -185,7 +185,7 @@ namespace utils {
         constexpr decltype(auto) operator[](difference_type n) const = delete;
         constexpr filter_iterator& operator++() {
             do { ++static_cast<parent&>(*this); }
-            while (*static_cast<Iter*>(this) != st_ && !pred_(**this));
+            while (*static_cast<It*>(this) != st_ && !pred_(**this));
             return *this;
         }
         constexpr filter_iterator operator++(int) {
@@ -194,7 +194,7 @@ namespace utils {
             return out;
         }
         constexpr filter_iterator operator++(int)
-        requires (std::incrementable<Iter> && std::is_copy_constructible_v<Sent> && std::is_copy_constructible_v<P>) {
+        requires (std::incrementable<It> && std::is_copy_constructible_v<Sent> && std::is_copy_constructible_v<P>) {
             filter_iterator out = *this;
             ++*this;
             return out;

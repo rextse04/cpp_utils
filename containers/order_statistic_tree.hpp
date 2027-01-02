@@ -2330,7 +2330,8 @@ namespace utils {
     template <typename T, typename Alloc>
     constexpr synth_three_way_result_t<T> operator<=>(
         const order_statistic_tree<T, Alloc>& lhs, const order_statistic_tree<T, Alloc>& rhs) noexcept {
-        return std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way);
+        return std::lexicographical_compare_three_way(
+            lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), synth_three_way);
     }
     /// @}
 }

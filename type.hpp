@@ -12,28 +12,27 @@
  */
 
 namespace utils {
+    /// @defgroup utilstypequalifiers utils::type_qualifiers
     /// @brief Bitmask enumeration representing type qualifiers (const and volatile).
+    /// @see utils::qualifiers_of
     /// @{
 
-    enum class type_qualifiers {
-        none = 0, ///< No qualifiers
-        c = 0b1,  ///< Const qualifier
-        v = 0b10  ///< Volatile qualifier
-    };
+    enum class type_qualifiers { none = 0, c = 0b1, v = 0b10, cv = 0b11 };
     /// @brief Bitmask operations are enabled on `utils::type_qualifiers`.
     template <>
     inline constexpr bool enable_bitmask<type_qualifiers> = true;
     /// @}
     /// @defgroup utilsqualifiers_of utils::qualifiers_of
     /// @brief A [<i>ValueTrait</i>](Trait.html) that extracts the const and volatile qualifiers from a type.
-    /// @remark Ignores reference and pointer decorations, extracting qualifiers from the underlying type.
+    ///
+    /// `T` is first stripped of its reference before the extraction.
     /// @{
 
     template <typename T>
     struct qualifiers_of {
     private:
         using enum type_qualifiers;
-        using DT = std::remove_reference_t<std::remove_pointer_t<T>>;
+        using DT = std::remove_reference_t<T>;
     public:
         static constexpr type_qualifiers value{+c * std::is_const_v<DT> + +v * std::is_volatile_v<DT>};
     };
@@ -41,37 +40,85 @@ namespace utils {
     constexpr type_qualifiers qualifiers_of_v = qualifiers_of<T>::value;
     /// @}
 
-    /// @defgroup utilsapply_qualifiers utils::apply_qualifiers
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies specified const and volatile qualifiers to a type,
-    /// while retaining reference category/pointer.
+    /// @brief An enumeration type representing the value category of a reference.
+    ///
+    /// `none` implies that the subject type is not a reference.
+    enum class value_category { none, lvalue, rvalue };
+    /// @defgroup utilscategory_of utils::category_of
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that determine the value category of a type.
     /// @{
 
-    template <typename T, type_qualifiers Q>
-    struct apply_qualifiers {
+    template <typename T>
+    struct category_of {
+    private:
+        using enum value_category;
+    public:
+        static constexpr value_category value = [] {
+            if constexpr (std::is_lvalue_reference_v<T>) return lvalue;
+            else if constexpr (std::is_rvalue_reference_v<T>) return rvalue;
+            else return none;
+        }();
+    };
+    template <typename T>
+    constexpr value_category category_of_v = category_of<T>::value;
+    /// @}
+
+    /// @defgroup utilsapply_qualifiers utils::apply_qualifiers
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies specified qualifiers and value category to a type.
+    /// @{
+
+    template <typename T, type_qualifiers Q = qualifiers_of_v<T>, value_category C = category_of_v<T>>
+    struct apply {
     private:
         using enum type_qualifiers;
-        using DT = std::remove_reference_t<std::remove_pointer_t<T>>;
+        using DT = std::remove_cvref_t<T>;
         using VDT = std::conditional_t<Q * v, volatile DT, DT>;
         using CVDT = std::conditional_t<Q * c, const VDT, VDT>;
     public:
-        using type = std::conditional_t<std::is_lvalue_reference_v<T>, std::add_lvalue_reference_t<CVDT>,
-            std::conditional_t<std::is_rvalue_reference_v<T>, std::add_rvalue_reference_t<CVDT>,
-                std::conditional_t<std::is_pointer_v<T>, CVDT*, CVDT>>>;
+        using type = meta::type_switch_t<static_cast<std::size_t>(C), CVDT, CVDT&, CVDT&&>;
     };
-    template <typename T, type_qualifiers Q>
-    using apply_qualifiers_t = apply_qualifiers<T, Q>::type;
+    template <typename T, type_qualifiers Q = qualifiers_of_v<T>, value_category C = category_of_v<T>>
+    using apply_t = apply<T, Q, C>::type;
     /// @}
 
     /// @defgroup utilsfollow utils::follow
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that copies the qualifiers and reference category from one type to another.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that applies the cv-qualifiers of a type to another type.
+    ///
+    /// References and the (outermost) pointer decorations of both types are first disgarded.
+    /// After the application of cv-qualifiers, they are re-applied to `T`.
+    /// @tparam T: Source type.
+    /// @tparam U: Destination type.
+    /// @see utils::like
     /// @{
 
-    template <typename RefT, typename T>
+    template <typename T, typename U>
     struct follow {
-        using type = apply_qualifiers_t<T, qualifiers_of_v<RefT>>;
+    private:
+        using UD = std::remove_pointer_t<T>;
+        using TD = std::remove_pointer_t<U>;
+        using V = apply_t<TD, qualifiers_of_v<UD>>;
+    public:
+        using type = std::conditional_t<std::is_pointer_v<U>, std::add_pointer_t<V>, V>;
     };
-    template <typename RefT, typename T>
-    using follow_t = follow<RefT, T>::type;
+    template <typename T, typename U>
+    using follow_t = follow<T, U>::type;
+    /// @}
+
+    /// @defgroup utilslike utils::like
+    /// @brief A [<i>TypeTrait</i>](TypeTrait.html) that applies the cv-qualifiers and value category of a type to another type.
+    ///
+    /// `utils::like<T, U>` is the return type of `std::forward_like<T, U>`,
+    /// except that `utils::like` also considers `volatile`.
+    /// @note Unlike `utils::follow`, pointer decorations of both types are not discarded before the application.
+    /// @tparam T: Source type.
+    /// @tparam U: Destination type.
+    /// @see utils::follow
+    /// @{
+
+    template <typename T, typename U>
+    struct like { using type = apply_t<U, qualifiers_of_v<T>, category_of_v<T>>; };
+    template <typename T, typename U>
+    using like_t = like<T, U>::type;
     /// @}
 
     /// @defgroup utilsis_equiv utils::is_equiv
@@ -86,6 +133,37 @@ namespace utils {
     constexpr bool is_equiv_v = is_equiv<T, U>::value;
     template <typename T, typename Ref>
     concept equiv_to = is_equiv_v<T, Ref>;
+    /// @}
+
+    /// @defgroup utilsallcrefs utils::all_crefs
+    /// @brief Provides an `std::tuple` of all possible combinations of constness and references of a type.
+    /// @tparam T: The type. It is stripped of its references and cv-qualifications before the `std::tuple` is formed.
+    /// @{
+
+    template <typename T>
+    struct all_crefs {
+    private:
+        using TD = std::remove_cvref_t<T>;
+    public:
+        using type = std::tuple<T&, const T&, T&&, const T&&>;
+    };
+    template <typename T>
+    using all_crefs_t = all_crefs<T>::type;
+    /// @}
+
+    /// @defgroup utilsallcvrefs utils::all_cvrefs
+    /// @brief Provides an `std::tuple` of all possible combinations of cv-qualifiers and references of a type.
+    /// @tparam T: The type. It is stripped of its references and cv-qualifications before the `std::tuple` is formed.
+    /// @{
+    template <typename T>
+    struct all_cvrefs {
+    private:
+        using TD = std::remove_cvref_t<T>;
+    public:
+        using type = std::tuple<T&, const T&, volatile T&, const volatile T&, T&&, const T&&, volatile T&&, const volatile T&&>;
+    };
+    template <typename T>
+    using all_cvrefs_t = all_cvrefs<T>::type;
     /// @}
 
     namespace detail {
@@ -347,8 +425,8 @@ namespace utils {
     /// @ctad{trefctad}
     /// @remark Despite the intended use case, it is still safe to bind a `tref` to any objects.
     /// @tparam Ref: Type of object the underlying reference refers to.
-    /// @see unwrap_reference
-    /// @see unwrap_ref_decay
+    /// @see utils::unwrap_reference
+    /// @see utils::unwrap_ref_decay
     template <typename Ref>
     requires (std::is_reference_v<Ref>)
     class tref : public stale_class {
@@ -460,8 +538,8 @@ namespace utils {
     template <typename T, typename U>
     constexpr auto&& forward_stored(U&& u) noexcept {
         constexpr auto q = qualifiers_of_v<T>;
-        if (std::is_rvalue_reference_v<T>) return static_cast<apply_qualifiers_t<U&&, q>>(u);
-        else return static_cast<apply_qualifiers_t<U&, q>>(u);
+        if (std::is_rvalue_reference_v<T>) return static_cast<apply_t<U&&, q>>(u);
+        else return static_cast<apply_t<U&, q>>(u);
     }
     /// @brief Forwards `t` if it is an l-value reference, or constructs a new instance of `T` from `t` otherwise.
     ///

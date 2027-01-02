@@ -46,7 +46,7 @@ namespace utils {
         template <typename Lock, type_qualifiers Q = type_qualifiers::none>
         class permit_ptr : public stale_class {
         private:
-            apply_qualifiers_t<value_type&, Q> base_;
+            apply_t<value_type&, Q> base_;
             Lock lock_;
             explicit constexpr permit_ptr(unique_resource& owner) : base_(owner.base_), lock_(owner.mutex_) {}
             friend permit;

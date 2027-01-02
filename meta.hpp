@@ -24,7 +24,7 @@ namespace utils::meta {
     }
     /// @defgroup metais_tuple utils::meta::is_tuple
     /// @brief A [<i>ValueTrait</i>](Trait.html) that checks if `T`, after stripping cv-qualification, is an `std::tuple`.
-    /// @see is_tuple_like
+    /// @see utils::is_tuple_like
     /// @{
 
     template <typename T>
@@ -54,7 +54,7 @@ namespace utils::meta {
     /// @defgroup metais_tuple_like utils::is_tuple_like
     /// @brief Checks if a type, after stripping cv-qualification, is [<i>TupleLike</i>](TupleLike.html).
     /// @see utils::is_tuple_like
-    /// @see is_tuple
+    /// @see utils::is_tuple
     /// @{
 
     template <typename T>
@@ -97,19 +97,36 @@ namespace utils::meta {
         };
     }
     /// @defgroup metamake_tuple utils::meta::make_tuple
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that makes a tuple from a `tuple-like` type `T`.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that turns any type into a tuple.
+    /// 
+    /// If `T` is `utils::tuple_like`, the equivalent `std::tuple` type is provided.
+    /// Otherwise, `std::tuple<T>` is provided.
     /// @{
 
+    template <typename T>
+    struct make_tuple { using type = std::tuple<T>; };
     template <tuple_like T>
-    struct make_tuple : detail::make_tuple<T, std::make_index_sequence<std::tuple_size_v<T>>> {};
-    template <tuple_like T>
+    struct make_tuple<T> : detail::make_tuple<T, std::make_index_sequence<std::tuple_size_v<T>>> {};
+    template <typename T>
     using make_tuple_t = make_tuple<T>::type;
+    /// @}
+
+    /// @defgroup metatype_switch meta::type_switch
+    /// @brief A [<i>TypeTrait</i>](TypeTrait.html) that gives the type at the given index.
+    ///
+    /// Negative indices are not supported.
+    /// @{
+
+    template <std::size_t Idx, typename... Ts>
+    struct type_switch { using type = Ts...[Idx]; };
+    template <std::size_t Idx, typename... Ts>
+    using type_switch_t = type_switch<Idx, Ts...>::type;
     /// @}
 
     /// @defgroup metaactual_index utils::meta::actual_index
     /// @brief A [<i>ValueTrait</i>](Trait.html) that calculates a normalized index (in @f$ [0, N)@f$)
     /// from a possibly negative index `Idx`
-    /// and a tuple-like type `Tuple` of size `N`.
+    /// and a `utils::tuple_like` type `Tuple` of size `N`.
     /// @{
 
     template <tuple_like Tuple, std::ptrdiff_t Idx>
@@ -196,13 +213,32 @@ namespace utils::meta {
             Tuples...> {};
     }
     /// @defgroup metaconcat utils::meta::concat
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that concatenates multiple tuple-like types into a single `std::tuple` type.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that concatenates multiple `utils::tuple_like` types into a single `std::tuple` type.
     /// @{
 
     template <tuple_like... Tuples>
     struct concat : detail::concat<Tuples...> {};
     template <tuple_like... Tuples>
     using concat_t = concat<Tuples...>::type;
+    /// @}
+
+    namespace detail {
+        template <typename Tuple, std::size_t>
+        using repeat_limb = Tuple;
+        template <typename Tuple, typename>
+        struct repeat_impl;
+        template <typename Tuple, std::size_t... Idxs>
+        struct repeat_impl<Tuple, std::index_sequence<Idxs...>> : concat<repeat_limb<Tuple, Idxs>...> {};
+    }
+    /// @defgroup metarepeat utils::meta::repeat
+    /// @brief A [<i>TypeTrait</i>(Trait.html) that forms a new `std::tuple` type
+    /// by repeating the contents of a `utils::tuple_like` for `N` times.
+    /// @{
+
+    template <std::size_t N, tuple_like Tuple>
+    struct repeat : detail::repeat_impl<Tuple, std::make_index_sequence<N>> {};
+    template <std::size_t N, tuple_like Tuple>
+    using repeat_t = repeat<N, Tuple>::type;
     /// @}
 
     namespace detail {
@@ -214,7 +250,7 @@ namespace utils::meta {
         };
     }
     /// @defgroup metaslice utils::meta::slice
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that extracts a slice from a tuple-like type
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that extracts a slice from a `utils::tuple_like` type
     /// from index `Begin` to index `End` (exclusive).
     ///
     /// Both `Begin` and `End` can be negative indices, which are normalized relative to the tuple size.
@@ -236,8 +272,8 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metainsert utils::meta::insert
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that inserts a tuple-like type `Inserted` into
-    /// a tuple-like type `Tuple` at index `Idx`.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that inserts a `utils::tuple_like` type `Inserted` into
+    /// a `utils::tuple_like` type `Tuple` at index `Idx`.
     ///
     /// The index `Idx` can be negative, which is normalized relative to the tuple size.
     /// @{
@@ -250,7 +286,7 @@ namespace utils::meta {
 
     /// @defgroup metaerase utils::meta::erase
     /// @brief A [<i>TypeTrait</i>](Trait.html) that erases elements from
-    /// a tuple-like type `Tuple` in the range [`Begin`, `End`).
+    /// a `utils::tuple_like` type `Tuple` in the range [`Begin`, `End`).
     ///
     /// Both `Begin` and `End` can be negative indices, which are normalized relative to the tuple size.
     /// @{
@@ -263,7 +299,7 @@ namespace utils::meta {
 
     /// @defgroup metareplace utils::meta::replace
     /// @brief A [<i>TypeTrait</i>](Trait.html) that replaces the element at index `Idx`
-    /// in a tuple-like type `Tuple` with type `T`.
+    /// in a `utils::tuple_like` type `Tuple` with type `T`.
     ///
     /// The index `Idx` can be negative, which is normalized relative to the tuple size.
     /// @{
@@ -274,6 +310,12 @@ namespace utils::meta {
     using replace_t = replace<Tuple, Idx, T>::type;
     /// @}
 
+    namespace detail {
+        template <typename ErasedResult, typename = void>
+        struct infer { using type = ErasedResult; };
+        template <typename ErasedResult>
+        struct infer<ErasedResult, std::void_t<typename ErasedResult::type>> { using type = ErasedResult::type; };
+    }
     /// @defgroup metainfer utils::meta::infer
     /// @brief A [<i>TypeTrait</i>](Trait.html) that converts an `ErasedResult` to a `Result`.
     ///
@@ -281,10 +323,7 @@ namespace utils::meta {
     /// @{
 
     template <typename ErasedResult>
-    struct infer {
-        using type = std::conditional_t<requires { typename ErasedResult::type; },
-            typename ErasedResult::type, ErasedResult>;
-    };
+    struct infer : detail::infer<ErasedResult> {};
     template <typename ErasedResult>
     using infer_t = infer<ErasedResult>::type;
     /// @}
@@ -305,7 +344,7 @@ namespace utils::meta {
     }
     /// @defgroup metamap utils::meta::map
     /// @brief A [<i>TypeTrait</i>](Trait.html) that applies a `Trait` template to
-    /// corresponding elements across one or more tuple-like types.
+    /// corresponding elements across one or more `utils::tuple_like` types.
     ///
     /// This creates a new `std::tuple` where each element is the `infer`red result of applying `Trait`
     /// to the corresponding elements from the input tuples.
@@ -317,7 +356,7 @@ namespace utils::meta {
     /// @}
 
     /// @defgroup metareduce utils::meta::reduce
-    /// @brief A [<i>MetaTrait</i>](Trait.html) that applies a `Trait` template to all elements of a tuple-like type,
+    /// @brief A [<i>MetaTrait</i>](Trait.html) that applies a `Trait` template to all elements of a `utils::tuple_like` type,
     /// producing a single [<i>Result</i>](Result.html).
     ///
     /// The result is either a [<i>TypeResult</i>](Result.html) or a [<i>ValueResult</i>](Result.html) depending on the trait.
@@ -372,7 +411,7 @@ namespace utils::meta {
                 std::make_index_sequence<std::tuple_size_v<Tuple1> * std::tuple_size_v<Tuple2>>>::type, Tuples...> {};
     }
     /// @defgroup metacartesian_product utils::meta::cartesian_product
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that returns the cartesian product of a pack of tuple-like types.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that returns the cartesian product of a pack of `utils::tuple_like` types.
     ///
     /// Formally, suppose `Tuples` consists of types `T1`, ..., `TN`, in that order,
     /// representing respectively @f$(T_1[1], ..., T_1[S_1])@f$, ..., @f$(T_N[1], ..., T_N[S_N])@f$`,
@@ -565,7 +604,7 @@ namespace utils::meta {
     /// @defgroup metatransform utils::meta::transform
     /// @brief Applies a function to each element of a tuple, returning a new tuple with the results.
     /// @param f A callable that accepts each element of the tuple.
-    /// @param t A tuple-like object to transform.
+    /// @param t A `utils::tuple_like` object to transform.
     /// @returns A tuple that represents the results of `f` applied to each element of `t`.
     ///
     /// The resulting tuple retains qualifiers and references of the result types of `f`.

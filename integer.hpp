@@ -85,7 +85,8 @@ namespace utils {
         };
     }
     /// @group{sane_common_type}
-    /// @brief A [<i>TypeTrait</i>](Trait.html) that is similar to usual arithmetic conversion, except that the promotion step is replaced by `utils::sane_promotion`.
+    /// @brief A [<i>TypeTrait</i>](Trait.html) that is similar to usual arithmetic conversion,
+    /// except that the promotion step is replaced by `utils::sane_promotion`.
     ///
     /// Given any types `T` and `U`, let `TD` and `UD` be `std::decay_t<T>` and `std::decay_t<U>` respectively.
     /// Their `sane_common_type` `C` is determined through the following steps:
@@ -703,19 +704,11 @@ namespace utils {
         }
         /// @}
 
-        /// @defgroup integeroperatorconversion utils::integer::operator U&, utils::integer::operator const U&, utils::integer::operator U&&, utils::integer::operator const U&&
         /// @brief Conversion to references to underlying type.
-        /// @{
-
-        template <std::same_as<T> U>
-        constexpr operator U&() & noexcept { return under_; }
-        template <std::same_as<T> U>
-        constexpr operator const U&() const& noexcept { return under_; }
-        template <std::same_as<T> U>
-        constexpr operator U&&() && noexcept { return std::move(under_); }
-        template <std::same_as<T> U>
-        constexpr operator const U&&() const&& noexcept { return std::move(under_); }
-        /// @}
+        ///
+        /// The cv-qualification and value category of the returned reference follows that of the caller (`Self`).
+        template <typename Self>
+        constexpr operator like_t<Self&&, T>(this Self&& self) noexcept { return static_cast<like_t<Self&&, T>>(self.under_); }
         /// @brief Conversion to integer-like type `U`.
         ///
         /// Explicit if `utils::lossless_convertible_to<T, U>` is false.

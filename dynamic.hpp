@@ -83,7 +83,7 @@ namespace utils {
     class basic_obj_ptr {
     public:
         using tag = struct basic_obj_ptr_tag;
-        using base_type = apply_qualifiers_t<void*, Q>;
+        using base_type = apply_t<void*, Q>;
     private:
         base_type ptr_;
     public:

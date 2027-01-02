@@ -12,14 +12,82 @@
  */
 
 namespace utils {
+    namespace detail {
+        template <typename F, template<typename> typename ResultTrait>
+        struct invocable_impl {
+            template <typename... Args>
+            struct is_invocable : std::is_invocable<F, Args...> {};
+            template <typename... Args>
+            struct invoke_result : std::invoke_result<F, Args...> {};
+            template <typename Args>
+            struct invoke_result_acceptable : ResultTrait<meta::reduce_t<invoke_result, Args>> {};
+            template <typename Args>
+            struct trait : std::conjunction<meta::reduce<is_invocable, Args>, invoke_result_acceptable<Args>> {};
+        };
+    }
+    /// @name Functor Traits and Concepts
+    /// @{
+
+    /// @defgroup utilsis_invocable_r utils::is_invocable_r, utils::is_invocable
+    /// @brief A [<i>ValueTrait</i>](Trait.html) that determines if a functor type can be called with
+    /// any combination of argument types chosen from a set of types at each argument position,
+    /// and produces an acceptable return type.
+    ///
+    /// Formally, let `ASS` be any pack of types `ASS1, ..., ASSN` such that `ASSI` belongs to `ArgSets...[I]` for @f$I\in[N]@f$,
+    /// where @f$N@f$ is `sizeof...(ArgSets)`.
+    /// Denote by `invoke` be the expression `std::declval<F>()(std::declval<ASS>()...)`. Then
+    /// - (1) determines if `invoke` is well-formed and `ResultTrait<decltype(invoke)>::value` is convertible to `true` for all `ASS`.
+    /// - (2) determines if `invoke` is well-formed for all `ASS`.
+    ///
+    /// The `regular` concept variant for each of the traits imposes the addition semantic requirement that
+    /// `invoke` be equality-preserving.
+    /// @tparam F: The functor type.
+    /// @tparam ResultTrait: [<i>ValueTrait</i>](Trait.html) for checking the result of `invoke`.
+    /// The program is ill-formed if `ResultTrait` does not provide a value convertible to `bool` on any instantiation.
+    /// @tparam ArgSets: `utils::tuple_like` types specifying the tested argument types on each position.
+    /// Any non-`utils::tuple_like` type is packed into an `std::tuple` containing only itself.
+    /// @{
+    // (1)
+    template <typename F, template<typename> typename ResultTrait, typename... ArgSets>
+    struct is_invocable_r : meta::reduce<std::conjunction, meta::map_t<
+        detail::invocable_impl<F, ResultTrait>::template trait,
+        meta::cartesian_product_t<meta::make_tuple_t<ArgSets>...>>> {};
+    // (2)
+    template <typename F, typename... ArgSets>
+    struct is_invocable : is_invocable_r<F, always_true, ArgSets...> {};
+
+    template <typename F, template<typename> typename ResultTrait, typename... ArgSets>
+    constexpr bool is_invocable_r_v = is_invocable_r<F, ResultTrait, ArgSets...>::value;
+    template <typename F, typename... ArgSets>
+    constexpr bool is_invocable_v = is_invocable<F, ArgSets...>::value;
+
+    template <typename F, template<typename> typename ResultTrait, typename... ArgSets>
+    concept invocable_r = is_invocable_r<F, ResultTrait, ArgSets...>::value;
+    template <typename F, template<typename> typename ResultTrait, typename... ArgSets>
+    concept regular_invocable_r = is_invocable_r<F, ResultTrait, ArgSets...>::value;
+    template <typename F, typename... ArgSets>
+    concept invocable = is_invocable<F, ArgSets...>::value;
+    template <typename F, typename... ArgSets>
+    concept regular_invocable = is_invocable<F, ArgSets...>::value;
+    /// @}
+    /// @}
     /// @name Additional Functors
     /// @{
 
     /// @brief Constant functor.
-    /// @tparam Result: the value returned by the functor
-    template <auto Result>
+    ///
+    /// The functor takes and discards any parameters and returns a fixed value.
+    /// @tparam Result: The value returned by the functor.
+    /// @tparam T: Return type of the functor. `Result` is explicitly casted to `T` before being returned.
+    /// If `void`, return type is automatically deduced, and no casting is performed.
+
+    template <auto Result, typename T = void>
     struct constant {
-        static constexpr auto operator()(auto&&...) { return Result; }
+        static constexpr T operator()(auto&&...) { return static_cast<T>(Result); }
+    };
+    template <auto Result>
+    struct constant<Result, void> {
+        static constexpr decltype(auto) operator()(auto&&...) { return Result; }
     };
     /// @group{cast}
     /// @brief Functor for perform `static_cast`.
@@ -640,7 +708,7 @@ namespace utils::fp {
     /// Then `t(arg0, ..., argM)` is equivalent to
     /// `std::tuple<R1, ..., RN>(get<0>(t)(arg0, ..., argM), ..., get<N-1>(t)(arg0, ..., argM))`.
     /// (In short, a function call to `t` broadcasts to all functors stored within).
-    /// @see make_tuple, forward_as_tuple
+    /// @see utils::make_tuple, forward_as_tuple
     template <typename... Fs>
     using tuple = detail::tuple_impl<std::tuple<Fs...>, std::index_sequence_for<Fs...>>;
     /// @brief Construct an owning `utils::fp::tuple`, with automatic type deduction.
@@ -1368,7 +1436,7 @@ namespace utils::fp {
 
     /// @namespace utils::fp::adaptors
     /// @brief Library-provided adaptor objects.
-    /// @see adaptor_object
+    /// @see utils::adaptor_object
     namespace adaptors {
         namespace detail {
             template <std::size_t... Map>
