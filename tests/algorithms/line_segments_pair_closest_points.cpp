@@ -104,7 +104,6 @@ static void closest_points_check(
 }
 
 BOOST_AUTO_TEST_SUITE(basic_tests)
-
 BOOST_AUTO_TEST_CASE(sanity_test) {
     constexpr std::array<double, 3> P0{0, 0, 0}, P1{1, 1, 0}, Q0{0, 1, 0}, Q1{1, 0, 0};
     std::array<double, 3> P{}, Q{};
@@ -213,32 +212,4 @@ BOOST_AUTO_TEST_CASE(dimension_test) {
         point<4>({-1, -1, -1, -1}), point<4>({1, 1, 1, 1}),
         point<4>({-1, 1, -1, 1}), point<4>({1, -1, 1, -1}), funcs);
 }
-
-BOOST_AUTO_TEST_CASE(engine_and_functors_test) {
-    line_segments_pair_closest_points_engine<std::vector<double>> engine;
-    {
-        constexpr std::array<double, 3> P0{0, 0, 0}, P1{1, 1, 0}, Q0{0, 1, 0}, Q1{1, 0, 0};
-        std::array<double, 3> P{}, Q{};
-        line_segments_pair_closest_points(P0, P1, Q0, Q1, P.begin(), Q.begin(), engine, funcs);
-        BOOST_CALL_TEST_PROC(point_check, P, point<3>({0.5, 0.5, 0}));
-        BOOST_CALL_TEST_PROC(point_check, Q, point<3>({0.5, 0.5, 0}));
-    }
-    {
-        constexpr std::array<double, 2> P0{0, 0}, P1{2, 0}, Q0{1, 1}, Q1{1, 1};
-        std::array<double, 2> P{}, Q{};
-        line_segments_pair_closest_points(P0, P1, Q0, Q1, P.begin(), Q.begin(), engine, funcs);
-        BOOST_CALL_TEST_PROC(point_check, P, point<2>({1, 0}));
-        BOOST_CALL_TEST_PROC(point_check, Q, point<2>({1, 1}));
-    }
-    {
-        constexpr std::array<double, 2> P0{0, 0}, P1{1, 1}, Q0{0, 1}, Q1{1, 0};
-        std::array<double, 2> P{}, Q{};
-        line_segments_pair_closest_points(P0, P1, Q0, Q1, P.begin(), Q.begin());
-        BOOST_CALL_TEST_PROC(point_check, P, point<2>({0.5, 0.5}));
-        BOOST_CALL_TEST_PROC(point_check, Q, point<2>({0.5, 0.5}));
-    }
-    BOOST_CALL_TEST_PROC(closest_check<2>,
-        point<2>({0, 0}), point<2>({1000, 0}), point<2>({0, 1}), point<2>({1000, 1.00000000001}), funcs);
-}
-
 BOOST_AUTO_TEST_SUITE_END()

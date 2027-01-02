@@ -74,15 +74,17 @@ namespace utils {
     /// and is outside the scope of this concept.
     /// @see utils::ordered_field_ops_traits
     template <typename Funcs, typename T>
-    concept ordered_field_ops = std::is_destructible_v<T> && std::is_destructible_v<const T> && requires (Funcs funcs, const T& t) {
-        { funcs.zero() } -> std::convertible_to<T>;
-        { funcs.one() } -> std::convertible_to<T>;
-        { funcs.plus(t, t) } -> std::convertible_to<T>;
-        { funcs.minus(t, t) } -> std::convertible_to<T>;
-        { funcs.multiplies(t, t) } -> std::convertible_to<T>;
-        { funcs.divides(t, t) } -> std::convertible_to<T>;
-        { funcs.comp(t, t) } -> boolean_testable;
-    };
+    concept ordered_field_ops = (
+        std::is_destructible_v<T> && std::is_destructible_v<const T> &&
+        std::is_destructible_v<Funcs> && requires (Funcs funcs, const T& t) {
+            { funcs.zero() } -> std::convertible_to<T>;
+            { funcs.one() } -> std::convertible_to<T>;
+            { funcs.plus(t, t) } -> std::convertible_to<T>;
+            { funcs.minus(t, t) } -> std::convertible_to<T>;
+            { funcs.multiplies(t, t) } -> std::convertible_to<T>;
+            { funcs.divides(t, t) } -> std::convertible_to<T>;
+            { funcs.comp(t, t) } -> boolean_testable;
+        });
     /// @brief A convenience functor aggregate for fulfilling `utils::ordered_field_ops`.
     ///
     /// The default template parameters allow functions to provide a default parameter when the underlying type is "simple".
