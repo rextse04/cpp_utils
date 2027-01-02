@@ -1,6 +1,7 @@
 #pragma once
 #define BOOST_TEST_DYN_LINK
 #define BOOST_TEST_MAIN
+#define BOOST_TEST_NO_MAIN
 #include <boost/test/unit_test.hpp>
 #include <boost/test/data/test_case.hpp>
 #include <type_traits>

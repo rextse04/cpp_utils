@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <numeric>
+#include <options.hpp>
 
 using namespace utils;
 
@@ -160,15 +161,30 @@ using randomized_test_ops_list = std::tuple<
     std::pair<decltype([](unsigned a, unsigned b) { return std::max(a, b); }), decltype([]() { return 0u; })>,
     std::pair<decltype([](unsigned a, unsigned b) { return std::min(a, b); }), decltype([]() { return UINT_MAX; })>
 >;
+static constexpr utils::test::test_options_param<unsigned> iterations_option{
+    utils::test::test_options_t::iterations.name,
+    utils::test::test_options_t::iterations.desc,
+    32u};
+static const bool subscribed_options = [] {
+    utils::test::test_options.subscribe(iterations_option);
+    utils::test::test_options.subscribe(utils::test::test_options_t::seed);
+    return true;
+}();
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(randomized_test, Ops, randomized_test_ops_list) {
     using enum interval_endpoint_type;
     using Sum = Ops::first_type;
     using Identity = Ops::second_type;
-    const auto seed = std::random_device()();
+    const unsigned seed = utils::test::test_options.contains(utils::test::test_options_t::seed.name)
+        ? utils::test::test_options.get(utils::test::test_options_t::seed)
+        : std::random_device()();
     std::mt19937 rng(seed);
+    const unsigned iterations = utils::test::test_options.get(iterations_option);
+    BOOST_REQUIRE_MESSAGE(iterations > 0, "--iterations must be positive");
     BOOST_TEST_MESSAGE("Seed: " << seed);
+    BOOST_TEST_MESSAGE("Iterations: " << iterations);
     std::uniform_int_distribution<unsigned> mapped_dist(0, UINT_MAX);
-    for (std::size_t i = 0; i < 32; ++i) {
+    for (unsigned i = 0; i < iterations; ++i) {
         const std::size_t n = std::uniform_int_distribution<std::size_t>(1, 1024)(rng);
         BOOST_TEST_MESSAGE("Iteration " << i << " size: " << n);
         std::vector<unsigned> keys, mapped;

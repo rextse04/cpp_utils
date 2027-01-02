@@ -7,10 +7,8 @@
 #include <initializer_list>
 #include <inplace_vector>
 #include <random>
-#include <stdexcept>
-#include <string>
-#include <string_view>
 #include <algorithms/line_segments_pair_closest_points.hpp>
+#include <options.hpp>
 
 using namespace utils;
 
@@ -250,34 +248,15 @@ BOOST_AUTO_TEST_CASE(inplace_vector_engine_test) {
 }
 BOOST_AUTO_TEST_SUITE_END()
 
-static int randomized_iterations() {
-    const auto& suite = boost::unit_test::framework::master_test_suite();
-    int iterations = 1024;
-    bool seen = false;
-    for (int i = 1; i < suite.argc; ++i) {
-        const std::string_view arg = suite.argv[i];
-        std::string value;
-        if (arg == "--iterations") {
-            BOOST_REQUIRE_MESSAGE(i + 1 < suite.argc, "--iterations requires a value");
-            value = suite.argv[++i];
-        } else if (arg.starts_with("--iterations=")) {
-            value = std::string(arg.substr(std::string_view("--iterations=").size()));
-        } else {
-            continue;
-        }
-        BOOST_REQUIRE_MESSAGE(!seen, "--iterations was provided more than once");
-        seen = true;
-        try {
-            std::size_t parsed = 0;
-            iterations = std::stoi(value, &parsed);
-            BOOST_REQUIRE_MESSAGE(parsed == value.size(), "invalid --iterations value: " << value);
-        } catch (const std::exception&) {
-            BOOST_FAIL("invalid --iterations value: " << value);
-        }
-        BOOST_REQUIRE_MESSAGE(iterations > 0, "--iterations must be positive");
-    }
-    return iterations;
-}
+static constexpr utils::test::test_options_param<unsigned> iterations_option{
+    utils::test::test_options_t::iterations.name,
+    utils::test::test_options_t::iterations.desc,
+    1024u};
+static const bool subscribed_options = [] {
+    utils::test::test_options.subscribe(iterations_option);
+    utils::test::test_options.subscribe(utils::test::test_options_t::seed);
+    return true;
+}();
 
 template <std::size_t N>
 static std::array<double, N> random_point(std::mt19937& rng, std::uniform_real_distribution<double>& dist) {
@@ -353,9 +332,12 @@ using randomized_dimensions = std::tuple<
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(randomized_test, Dim, randomized_dimensions) {
     constexpr std::size_t N = Dim::value;
-    const auto seed = std::random_device()();
+    const unsigned seed = utils::test::test_options.contains(utils::test::test_options_t::seed.name)
+        ? utils::test::test_options.get(utils::test::test_options_t::seed)
+        : std::random_device()();
     std::mt19937 rng(seed);
-    const int iterations = randomized_iterations();
+    const unsigned iterations = utils::test::test_options.get(iterations_option);
+    BOOST_REQUIRE_MESSAGE(iterations > 0, "--iterations must be positive");
     BOOST_TEST_MESSAGE("Seed: " << seed);
     BOOST_TEST_MESSAGE("Iterations: " << iterations);
 
