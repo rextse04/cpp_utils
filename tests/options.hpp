@@ -10,4 +10,7 @@ namespace utils::test {
         const char* name, desc;
         std::optional<T> default_value;
     };
+    inline class test_options_t {
+        
+    } test_options;
 }
